@@ -80,6 +80,8 @@ const RET: &[u8] = b"\r";
 const DOWN: &[u8] = b"\x1b[B";
 const UP: &[u8] = b"\x1b[A";
 const M_N: &[u8] = b"\x1bn";
+const TAB: &[u8] = b"\t";
+const C_P: &[u8] = b"\x10";
 
 #[derive(Clone, Copy, Debug)]
 enum Route {
@@ -272,6 +274,37 @@ impl Session {
             self.route
         );
     }
+
+    /// `C-x b start.txt RET`, so the next `find-file` is rooted in `proj`.
+    fn back_to_start(&mut self) {
+        self.tui.write(C_X);
+        self.key(b"b", "Switch to buffer: ");
+        for ch in "start.txt".bytes() {
+            self.tui.write(&[ch]);
+        }
+        self.tui
+            .wait_for(PATIENCE, "the switch prompt's start.txt", &|t| {
+                t.bottom_row().contains("Switch to buffer: start.txt")
+            });
+        self.accept(RET, "Switch to buffer: ");
+        let r = self.report();
+        assert_eq!(
+            r.active, "start.txt",
+            "{:?}: premise: back on start.txt; {r:?}",
+            self.route
+        );
+    }
+
+    /// Type `text` into the open prompt, one key at a time, until the
+    /// bottom row holds `needle`.
+    fn type_text(&mut self, text: &str, needle: &str) {
+        for ch in text.bytes() {
+            self.tui.write(&[ch]);
+        }
+        let what = format!("{:?}: {needle:?} on the bottom row", self.route);
+        self.tui
+            .wait_for(PATIENCE, &what, &|t| t.bottom_row().contains(needle));
+    }
 }
 
 fn same_dir(path: &str, dir: &Path) -> bool {
@@ -460,25 +493,11 @@ fn history_recall_returns_ret_to_the_field(route: Route) {
     let mut s = Session::open(route);
     s.premise_a_move_takes_ret();
     // Back to start.txt, so the RET below is seen to open something.
-    s.tui.write(C_X);
-    s.key(b"b", "Switch to buffer: ");
-    for ch in "start.txt".bytes() {
-        s.tui.write(&[ch]);
-    }
-    s.tui
-        .wait_for(PATIENCE, "the switch prompt's start.txt", &|t| {
-            t.bottom_row().contains("Switch to buffer: start.txt")
-        });
-    s.accept(RET, "Switch to buffer: ");
-    let r = s.report();
-    assert_eq!(
-        r.active, "start.txt",
-        "{route:?}: premise: back on start.txt; {r:?}"
-    );
+    s.back_to_start();
     s.find_file();
     s.key(DOWN, "[notes.txt]");
     s.key(DOWN, "[start.txt]");
-    s.key(b"\x10", "/proj/notes.txt");
+    s.key(C_P, "/proj/notes.txt");
     s.accept(RET, "Find file: ");
     let r = s.report();
     assert_eq!(
@@ -524,6 +543,76 @@ fn write_file_move_ret_writes_the_selection(route: Route) {
         std::fs::read_to_string(s.proj.join("notes.txt")).expect("notes.txt"),
         "start\n",
         "{route:?}: start.txt's text written over notes.txt"
+    );
+}
+
+/// TAB to a common prefix after a move returns RET to the field (E10aa
+/// review 1, Low 2). In `zd/`, Down then Up chooses `alpha-one.txt`; TAB
+/// extends the field to the prefix `alpha-`, and the recompute keeps
+/// `alpha-one.txt` on top, so only the change to the field can return RET
+/// to it. Its premise is the same keys without the TAB.
+fn tab_to_a_common_prefix_returns_ret_to_the_field(route: Route) {
+    let mut s = Session::open(route);
+    let zd = s.proj.join("zd");
+    std::fs::create_dir_all(&zd).expect("zd");
+    for name in ["alpha-one.txt", "alpha-two.txt"] {
+        std::fs::write(zd.join(name), "zd\n").expect("a zd file");
+    }
+    s.find_file();
+    s.type_text("zd/", "zd/  [alpha-one.txt]");
+    s.key(DOWN, "[alpha-two.txt]");
+    s.key(UP, "[alpha-one.txt]");
+    s.accept(RET, "Find file: ");
+    let r = s.report();
+    assert_eq!(
+        r.active, "alpha-one.txt",
+        "{route:?}: premise: zd/, Down, Up, RET opens the chosen alpha-one.txt; {r:?}"
+    );
+    s.back_to_start();
+    s.find_file();
+    s.type_text("zd/", "zd/  [alpha-one.txt]");
+    s.key(DOWN, "[alpha-two.txt]");
+    s.key(UP, "[alpha-one.txt]");
+    s.key(TAB, "zd/alpha-  [alpha-one.txt]");
+    s.accept(RET, "Find file: ");
+    let r = s.report();
+    assert_eq!(
+        r.active, "alpha-",
+        "{route:?}: TAB changed the field, so RET takes it; {r:?}"
+    );
+    assert!(same_dir(&r.path, &zd), "{route:?}: `alpha-` in zd; {r:?}");
+}
+
+/// A move over the list a history recall left behind is not recorded
+/// (E10aa review 1, Low 2). `C-p` recalls `…/proj/sub/inner.txt` over the
+/// list computed for `…/proj/` (the band reads `[alpha.txt]`), Down shows
+/// `[notes.txt]`, and RET takes the recalled field: not `sub/notes.txt`,
+/// a path the band never showed, which is what recording the move would
+/// open. The stale list itself is #547's.
+fn a_move_over_the_list_a_recall_left_is_not_recorded(route: Route) {
+    let mut s = Session::open(route);
+    let sub = s.proj.join("sub");
+    std::fs::create_dir_all(&sub).expect("sub");
+    std::fs::write(sub.join("inner.txt"), "inner\n").expect("inner.txt");
+    s.premise_a_move_takes_ret();
+    s.find_file();
+    s.type_text("sub/inner.txt", "sub/inner.txt  [inner.txt]");
+    s.accept(RET, "Find file: ");
+    let r = s.report();
+    assert_eq!(
+        r.active, "inner.txt",
+        "{route:?}: premise: sub/inner.txt typed opens it, into the history; {r:?}"
+    );
+    s.back_to_start();
+    s.find_file();
+    s.key(C_P, "sub/inner.txt  [alpha.txt]");
+    s.key(DOWN, "sub/inner.txt  [notes.txt]");
+    s.accept(RET, "Find file: ");
+    let r = s.report();
+    assert_eq!(
+        r.path,
+        sub.join("inner.txt").display().to_string(),
+        "{route:?}: the recalled field; the move was over a stale list; {r:?}"
     );
 }
 
@@ -578,4 +667,10 @@ on_both_routes! {
     write_file_move_ret_writes_the_selection =>
         e10aa_tui_c_x_c_w_a_move_ret_writes_the_selected_file_after_the_question,
         e10aa_attached_c_x_c_w_a_move_ret_writes_the_selected_file_after_the_question;
+    tab_to_a_common_prefix_returns_ret_to_the_field =>
+        e10aa_tui_tab_to_a_common_prefix_returns_ret_to_the_field,
+        e10aa_attached_tab_to_a_common_prefix_returns_ret_to_the_field;
+    a_move_over_the_list_a_recall_left_is_not_recorded =>
+        e10aa_tui_a_move_over_the_list_a_recall_left_is_not_recorded,
+        e10aa_attached_a_move_over_the_list_a_recall_left_is_not_recorded;
 }
