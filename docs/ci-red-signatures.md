@@ -20663,6 +20663,91 @@ The new suite's 22 rows passed in all three.
 
 So, after E10aa: `main` is `de59feb`, green. PR #551 is open at `437a9b0`, green on every job, not rerun. No row's count moves here.
 
+### E10aa fix round 1: `main` green at `9900278`; PR #551 green at `7c233aa`
+
+Recorded 2026-11-28 by E10aa's fix-round session. Each run below was read from the run's jobs by conclusion and each test leg from its own log (fetched with escape sequences and stripped), every `running` line paired with its own result line; each run id and gate log was searched for in this file first, and none was here. `9900278`'s runs were owed since that record was pushed; review 1 listed them by job, and they are recomputed here from the API.
+
+#### `main` at `9900278`, E10aa's registry record: green
+
+`CI` 45675466265 at `9900278`, attempt 1 of 1, `push`, created 2026-11-25T18:28:10Z and completed 2026-11-25T18:30:51Z: `success`, the registry-push shape. The matrix job's name is its template, unexpanded, written here as earlier records write it.
+
+Tally (main-ci-9900278): 15 = 6 + 9.
+
+Tally (main-ci-9900278-jobs): 15 rows in the table below.
+
+| job | id | result |
+|---|---|---|
+| Changed paths | 139421695659 | success |
+| Lint (luajit) | 139421696003 | success |
+| Format | 139421696029 | success |
+| Lint (lua54) | 139421696030 | success |
+| Commit attribution (D9) | 139421696303 | success |
+| Docs consistency | 139421851704 | success |
+| M4 Perf Gates | 139421854053 | skipped |
+| M5 Perf Gates | 139421854099 | skipped |
+| Perf budgets (debug) | 139421854132 | skipped |
+| M1 Acceptance Gates | 139421854171 | skipped |
+| M10 Perf Gates (crdt) | 139421854218 | skipped |
+| GPU Render (headless) | 139421854759 | skipped |
+| M6 Perf Gates | 139421854890 | skipped |
+| Test (crdt) | 139421855113 | skipped |
+| Test (matrix) | 139421855671 | skipped |
+
+Tally (main-ci-9900278-success): 6 rows of the table above with `result` = `success`.
+Tally (main-ci-9900278-skipped): 9 rows of the table above with `result` = `skipped`.
+
+`Grammar fuzz` 45675465711 at `9900278`, attempt 1 of 1, `push`, created 2026-11-25T18:28:10Z and completed 2026-11-25T18:28:27Z: `success`, `Grammar fuzz` 139421693123, `Grammar fuzz (asan-strict)` 139421693745.
+
+Tally (main-fuzz-9900278): 2 = 2 + 0.
+
+#### PR #551 at `7c233aa`, E10aa fix round 1: green
+
+`CI` 46196795833 at `7c233aa`, attempt 1 of 1, `pull_request` (the merge `bf170f9` into `9900278`), created 2026-11-28T22:28:09Z and completed 2026-11-28T23:26:46Z: `success`. Every test leg paired every `running` line with `test result: ok`: `Test (ubuntu-latest / luajit)` 141139761479 on `ubuntu-24.04` `20261122.23.1`, 254, 6,020 / 0 / 88; `Test (ubuntu-latest / lua54)` 141139761446 on `ubuntu-24.04` `20261122.23.1`, 254, 6,020 / 0 / 88; `Test (macos-latest / luajit)` 141139761489 and `Test (macos-latest / lua54)` 141139761494 on `macos-26-arm64` `20261123.0526.1`, 255 each, 5,961 / 0 / 80; `Test (crdt)` 141139761440 on `ubuntu-24.04` `20261122.23.1`, 253, 5,961 / 0 / 88; `Test (ubuntu-latest / luajit, no crdt)` 141139761496 on `ubuntu-24.04` `20261122.23.1`, 254, 5,249 / 0 / 72. Against this PR's run at `437a9b0` above (CI 45662353667), each leg has the same `running` lines and four rows more, read by name on all six: the round's four rows in `e10aa_moved_selection_acceptance`, `ok` on every leg, none gone.
+
+Tally (pr551-ci-7c233aa): 19 = 18 + 1.
+
+Tally (pr551-ci-7c233aa-jobs): 19 rows in the table below.
+
+| job | id | result |
+|---|---|---|
+| Changed paths | 141139720255 | success |
+| Commit attribution (D9) | 141139720501 | success |
+| Lint (luajit) | 141139720540 | success |
+| Lint (lua54) | 141139720560 | success |
+| Format | 141139720627 | success |
+| M4 Perf Gates | 141139761409 | success |
+| GPU Render (headless) | 141139761413 | success |
+| M10 Perf Gates (crdt) | 141139761420 | success |
+| M1 Acceptance Gates | 141139761430 | success |
+| Test (crdt) | 141139761440 | success |
+| Test (ubuntu-latest / lua54) | 141139761446 | success |
+| Perf budgets (debug) | 141139761454 | success |
+| Test (ubuntu-latest / luajit) | 141139761479 | success |
+| Test (macos-latest / luajit) | 141139761489 | success |
+| M5 Perf Gates | 141139761491 | success |
+| Test (macos-latest / lua54) | 141139761494 | success |
+| Test (ubuntu-latest / luajit, no crdt) | 141139761496 | success |
+| M6 Perf Gates | 141139761545 | success |
+| Docs consistency | 141139762528 | skipped |
+
+Tally (pr551-ci-7c233aa-success): 18 rows of the table above with `result` = `success`.
+Tally (pr551-ci-7c233aa-skipped): 1 row of the table above with `result` = `skipped`.
+
+`Grammar fuzz` 46196795906 at `7c233aa`, attempt 1 of 1, `pull_request`, created 2026-11-28T22:28:09Z and completed 2026-11-28T22:28:28Z: `success`, `Grammar fuzz` 141139720350, `Grammar fuzz (asan-strict)` 141139720585, each deciding `run=false` (no changed path can change the grammar set or the parse worker).
+
+Tally (pr551-fuzz-7c233aa): 2 = 2 + 0.
+
+#### Local gate samples, listed and not tallied
+
+E10aa fix round 1's, in `pmacs-e10o` at `nice -n 19` with six build jobs, the runbook's sampler beside each, the default plan, both at `7c233aa`:
+
+- `20261128T214742Z-386984`: the sweep red on seven rows the branch does not reach, no daemon survived, 262 results, 6,363 / 7 / 88 (load 12.1 to 31.7, another project's `cop2` at 439 to 938% CPU in every reading). In `tests/e10t_gpu_window_settles.rs`, `e10t_r2_an_oversize_window_bootstraps_on_the_fallback_s_one_snapshot` and `review3_a_kill_whose_fallback_is_past_the_frame_leaves_no_follow_owed` on #498's fragment, `e10t_r1_two_switches_in_flight_settle_on_the_last` and `review2_a_killed_buffer_and_a_wheel_turn_in_flight_settle` on #519's shape, and `review4_a_grid_replica_beside_is_sent_the_fallback_the_tick_measured`, `timed out waiting for the grid's first resync`, filed as #554; `journey_step9_the_offered_command_builds_the_project` on #532's fragments; `pmacs-gpu`'s `tests::caret_inside_a_span_shows_source_exactly_as_if_math_were_disabled` on #304's. Commented on #498, #519, #532 and #304.
+- `20261128T220943Z-548379`: all passed, no daemon survived, 262 pairs, 6,421 / 0 / 88 (load 10.7 to 25.2).
+
+The suite's 26 rows passed in both.
+
+So, after E10aa fix round 1: `main` is `9900278`, green. PR #551 is open at `7c233aa`, green on every job, not rerun. No row's count moves here.
+
 ### R3 — live-leader EPERM with an unobservable group
 
 | field | value |
