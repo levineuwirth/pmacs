@@ -15566,6 +15566,11 @@ fn install_minibuffer_motion(mb: &Table, lua: &Lua, core: &SharedCore) -> mlua::
                 let delta =
                     i32::try_from(delta).unwrap_or(if delta < 0 { i32::MIN } else { i32::MAX });
                 let before = cc.borrow().minibuffer.selection();
+                // E10aa (D18 as amended for #546): a scripted move counts
+                // as the user's move for RET under `typed`, as it does for
+                // `on_select` (E10g.4). `scroll_candidate` records it
+                // (`Minibuffer::moved`), so a RET after it takes the
+                // selection the band shows, as after `M-n`/`M-p`.
                 cc.borrow_mut().minibuffer.scroll_candidate(delta);
                 // E10g.4: a scripted move previews as a key's does.
                 let change = cc.borrow().minibuffer.select_change(&before);
