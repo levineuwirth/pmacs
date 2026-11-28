@@ -20,6 +20,16 @@
 //! path and every buffer's name to a file beside `HOME`, so a row reads
 //! the daemon's state and not only the screen.
 //!
+//! The report is taken once the accept has settled: the prompt gone and
+//! the screen still for 400 ms. Dired opens asynchronously (`open_async`
+//! in `builtin/runtime/dired.lua`), so it can arrive after that. A row
+//! that expects dired therefore waits for the mode line to name
+//! `proj/  (dired)` before its report ([`Session::await_dired_of_proj`]),
+//! and the report's assertion stays the verdict. #546's row, which
+//! expects no dired, is carried by its `active` assertion and not by its
+//! check that no dired buffer exists, which a dired arriving after the
+//! report would pass.
+//!
 //! A row about what returns RET to the field (a typed letter, `C-j`, a
 //! recompute that selects another candidate, no move at all) would pass
 //! at `de59feb`, where RET under `typed` never takes the selection. So
@@ -232,6 +242,17 @@ impl Session {
         });
     }
 
+    /// After an accept that should open `proj/` in dired, read until the
+    /// mode line names it, for at most `PATIENCE`: dired opens
+    /// asynchronously and can land after the accept's settle. Nothing is
+    /// asserted here, so a RET that opened something else fails on the
+    /// report's assertion that follows, not on this wait.
+    fn await_dired_of_proj(&mut self) {
+        let _ = self
+            .tui
+            .watch_for(PATIENCE, &|t| t.screen_contains("proj/  (dired)"));
+    }
+
     /// `C-c 9`, and what it wrote.
     fn report(&mut self) -> Report {
         self.reports += 1;
@@ -417,6 +438,7 @@ fn no_move_ret_on_the_prefill_opens_dired(route: Route) {
     s.premise_a_move_takes_ret();
     s.find_file();
     s.accept(RET, "Find file: ");
+    s.await_dired_of_proj();
     let r = s.report();
     assert_eq!(
         r.active, "proj/",
@@ -432,6 +454,7 @@ fn move_then_c_j_opens_dired(route: Route) {
     s.find_file();
     s.key(DOWN, "[notes.txt]");
     s.accept(C_J, "Find file: ");
+    s.await_dired_of_proj();
     let r = s.report();
     assert_eq!(
         r.active, "proj/",
@@ -478,6 +501,7 @@ fn recompute_on_another_candidate_clears_the_move(route: Route) {
             t.bottom_row().contains("/proj/  [alpha.txt]")
         });
     s.accept(RET, "Find file: ");
+    s.await_dired_of_proj();
     let r = s.report();
     assert_eq!(
         r.active, "proj/",
