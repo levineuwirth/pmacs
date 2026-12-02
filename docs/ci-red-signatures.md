@@ -20748,6 +20748,92 @@ The suite's 26 rows passed in both.
 
 So, after E10aa fix round 1: `main` is `9900278`, green. PR #551 is open at `7c233aa`, green on every job, not rerun. No row's count moves here.
 
+### #555: `main` green at `2aab76c`; PR #557 green at `107815b`
+
+Recorded 2026-12-02 by #555's session, a small PR that is not a lettered phase. Each run below was read from the run's jobs by conclusion, and each test leg from its own log (fetched with escape sequences and stripped), every `running` line paired with its own result line. Each run id and the gate log were searched for in this file first, and none was here. `2aab76c`'s runs were owed since E10aa's merge.
+
+#### `main` at `2aab76c`, E10aa's squash merge: green
+
+`CI` 46277603435 at `2aab76c`, attempt 1 of 1, `push`, created 2026-11-29T15:17:50Z and completed 2026-11-29T16:15:24Z: `success`, owed since E10aa's merge. Every test leg paired every `running` line with `test result: ok`: `Test (ubuntu-latest / luajit)` 141392363090 on `ubuntu-24.04` `20261122.23.1`, 254, 6,020 / 0 / 88; `Test (ubuntu-latest / lua54)` 141392363069 on `ubuntu-24.04` `20261122.23.1`, 254, 6,020 / 0 / 88; `Test (macos-latest / luajit)` 141392363051 and `Test (macos-latest / lua54)` 141392363091 on `macos-26-arm64` `20261123.0526.1`, 255 each, 5,961 / 0 / 80; `Test (crdt)` 141392363107 on `ubuntu-24.04` `20261122.23.1`, 253, 5,961 / 0 / 88; `Test (ubuntu-latest / luajit, no crdt)` 141392363071 on `ubuntu-24.04` `20261122.23.1`, 254, 5,249 / 0 / 72. Each leg's figures are PR #551's at `7c233aa` above, whose tree this merge carries.
+
+Tally (main-ci-2aab76c): 19 = 18 + 1.
+
+Tally (main-ci-2aab76c-jobs): 19 rows in the table below.
+
+| job | id | result |
+|---|---|---|
+| Commit attribution (D9) | 141392279423 | success |
+| Lint (lua54) | 141392279686 | success |
+| Format | 141392279692 | success |
+| Changed paths | 141392279784 | success |
+| Lint (luajit) | 141392279868 | success |
+| M4 Perf Gates | 141392363009 | success |
+| M1 Acceptance Gates | 141392363033 | success |
+| Test (macos-latest / luajit) | 141392363051 | success |
+| M10 Perf Gates (crdt) | 141392363059 | success |
+| GPU Render (headless) | 141392363062 | success |
+| Test (ubuntu-latest / lua54) | 141392363069 | success |
+| Test (ubuntu-latest / luajit, no crdt) | 141392363071 | success |
+| M5 Perf Gates | 141392363081 | success |
+| Test (ubuntu-latest / luajit) | 141392363090 | success |
+| Test (macos-latest / lua54) | 141392363091 | success |
+| Test (crdt) | 141392363107 | success |
+| M6 Perf Gates | 141392363111 | success |
+| Perf budgets (debug) | 141392363159 | success |
+| Docs consistency | 141392364122 | skipped |
+
+Tally (main-ci-2aab76c-success): 18 rows of the table above with `result` = `success`.
+Tally (main-ci-2aab76c-skipped): 1 row of the table above with `result` = `skipped`.
+
+`Grammar fuzz` 46277603369 at `2aab76c`, attempt 1 of 1, `push`, created 2026-11-29T15:17:50Z and completed 2026-11-29T15:18:09Z: `success`, `Grammar fuzz` 141392279224, `Grammar fuzz (asan-strict)` 141392279009, each deciding `run=false`.
+
+Tally (main-fuzz-2aab76c): 2 = 2 + 0.
+
+#### PR #557 at `107815b`, #555's fix: green
+
+`CI` 46873368933 at `107815b`, attempt 1 of 1, `pull_request` (the merge `4c9cbac` into `2aab76c`), created 2026-12-02T11:39:34Z and completed 2026-12-02T12:37:04Z: `success`. Every test leg paired every `running` line with `test result: ok`: `Test (ubuntu-latest / luajit)` 143433285191 on `ubuntu-24.04` `20261122.23.1`, 254, 6,025 / 0 / 88; `Test (ubuntu-latest / lua54)` 143433285141 on `ubuntu-24.04` `20261122.23.1`, 254, 6,025 / 0 / 88; `Test (macos-latest / luajit)` 143433285030 on `macos-26-arm64` `20261130.0538.1` and `Test (macos-latest / lua54)` 143433285077 on `macos-26-arm64` `20261123.0526.1`, 255 each, 5,966 / 0 / 80; `Test (crdt)` 143433284870 on `ubuntu-24.04` `20261122.23.1`, 253, 5,966 / 0 / 88; `Test (ubuntu-latest / luajit, no crdt)` 143433285041 on `ubuntu-24.04` `20261122.23.1`, 254, 5,254 / 0 / 72. Against `main`'s run at `2aab76c` above, each leg has the same `running` lines and five rows more: the four new unit rows in `src/terminal/screen.rs` and `a_host_shrink_keeps_a_shells_output_and_prompt_in_the_window` in `vterm_stage2_acceptance`. Those five and the two unit rows whose assertions moved, `reflow_preserves_cursor_in_trailing_blank_cells` and `reflow_carries_wide_glyph_whole_across_new_boundary`, read `ok` by name on all six legs.
+
+Tally (pr557-ci-107815b): 19 = 18 + 1.
+
+Tally (pr557-ci-107815b-jobs): 19 rows in the table below.
+
+| job | id | result |
+|---|---|---|
+| Commit attribution (D9) | 143433110375 | success |
+| Lint (luajit) | 143433110747 | success |
+| Format | 143433110754 | success |
+| Changed paths | 143433110877 | success |
+| Lint (lua54) | 143433111185 | success |
+| M4 Perf Gates | 143433284849 | success |
+| Test (crdt) | 143433284870 | success |
+| M5 Perf Gates | 143433284873 | success |
+| M1 Acceptance Gates | 143433284903 | success |
+| Perf budgets (debug) | 143433284909 | success |
+| M10 Perf Gates (crdt) | 143433284935 | success |
+| GPU Render (headless) | 143433285022 | success |
+| Test (macos-latest / luajit) | 143433285030 | success |
+| Test (ubuntu-latest / luajit, no crdt) | 143433285041 | success |
+| M6 Perf Gates | 143433285059 | success |
+| Test (macos-latest / lua54) | 143433285077 | success |
+| Test (ubuntu-latest / lua54) | 143433285141 | success |
+| Test (ubuntu-latest / luajit) | 143433285191 | success |
+| Docs consistency | 143433287524 | skipped |
+
+Tally (pr557-ci-107815b-success): 18 rows of the table above with `result` = `success`.
+Tally (pr557-ci-107815b-skipped): 1 row of the table above with `result` = `skipped`.
+
+`Grammar fuzz` 46873369058 at `107815b`, attempt 1 of 1, `pull_request`, created 2026-12-02T11:39:34Z and completed 2026-12-02T11:39:49Z: `success`, `Grammar fuzz` 143433110302, `Grammar fuzz (asan-strict)` 143433110756, each deciding `run=false`.
+
+Tally (pr557-fuzz-107815b): 2 = 2 + 0.
+
+#### Local gate samples, listed and not tallied
+
+#555's one gate, in `pmacs-e10o` at `nice -n 19` with six build jobs and the runbook's sampler beside it, the default plan at `107815b`:
+
+- `20261202T112117Z-470818`: all passed, no daemon survived, 262 pairs, 6,426 / 0 / 88 (load 1.3 to 21.0, the gate's own).
+
+So, after #555's PR: `main` is `2aab76c`, green. PR #557 is open at `107815b`, green on every job, not rerun. No row's count moves here.
+
 ### R3 — live-leader EPERM with an unobservable group
 
 | field | value |
