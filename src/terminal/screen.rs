@@ -1415,12 +1415,18 @@ impl TerminalScreen {
 
         let mut rows = Vec::new();
         let mut mapped_cursor_offset = cursor_offset;
+        // How many rows at the end of `rows` are empty logical lines: one
+        // source row, not soft-wrapped and not a soft wrap's continuation,
+        // holding only default blanks and not the cursor (#555).
+        let mut trailing_empty = 0usize;
         for (id, base, mut cells) in logical {
             sanitize_row(&mut cells, self.style);
             if cells.is_empty() {
                 rows.push(TerminalRow::new(new_cols, id, self.style));
+                trailing_empty += 1;
                 continue;
             }
+            trailing_empty = 0;
             let cursor_source = (id == cursor_id).then(|| cursor_offset.saturating_sub(base));
             let mut source = 0usize;
             let mut physical = 0usize;
@@ -1481,6 +1487,22 @@ impl TerminalScreen {
                 soft_wrapped: false,
             });
         }
+        let holds_cursor = |row: &TerminalRow| {
+            row.logical_line_id == cursor_id
+                && mapped_cursor_offset >= row.cell_offset as usize
+                && mapped_cursor_offset < row.cell_offset as usize + new_cols
+        };
+        // #555: history and screen are split by count below, so an empty
+        // row under the cursor would keep its place on screen while the
+        // rows above it, the cursor's own among them, went to history. A
+        // shrink spends those empty rows first, as many as the new height
+        // needs and no more, and only rows after the cursor's.
+        if let Some(cursor_index) = rows.iter().position(holds_cursor) {
+            let drop = trailing_empty
+                .min(rows.len() - cursor_index - 1)
+                .min(rows.len().saturating_sub(size.rows as usize));
+            rows.truncate(rows.len() - drop);
+        }
         while rows.len() < size.rows as usize {
             let id = self.next_line_id;
             self.next_line_id = self.next_line_id.saturating_add(1);
@@ -1495,18 +1517,11 @@ impl TerminalScreen {
             .iter()
             .enumerate()
             .find_map(|(idx, row)| {
-                if row.logical_line_id == cursor_id
-                    && mapped_cursor_offset >= row.cell_offset as usize
-                    && mapped_cursor_offset < row.cell_offset as usize + new_cols
-                {
-                    Some(Cursor {
-                        row: idx,
-                        col: mapped_cursor_offset - row.cell_offset as usize,
-                        pending_wrap: false,
-                    })
-                } else {
-                    None
-                }
+                holds_cursor(row).then(|| Cursor {
+                    row: idx,
+                    col: mapped_cursor_offset - row.cell_offset as usize,
+                    pending_wrap: false,
+                })
             })
             .unwrap_or(Cursor {
                 row: size.rows as usize - 1,
@@ -2235,12 +2250,14 @@ mod tests {
         s.apply_event(AnsiEvent::Text("ab中c".into()));
         s.apply_event(AnsiEvent::CursorPosition { row: 1, col: 5 });
         s.resize(CellSize::new(2, 3)).unwrap();
+        // Since #555 the empty row below the cursor goes, not `ab`: the
+        // wrapped line stands on rows 0 and 1, where `ab` was in history.
         let snapshot = s.snapshot();
-        assert!(matches!(snapshot.cells[0].glyph, Glyph::Char('中')));
-        assert!(matches!(snapshot.cells[1].glyph, Glyph::Continuation));
-        assert!(matches!(snapshot.cells[2].glyph, Glyph::Char('c')));
-        assert_eq!(s.history().back().unwrap().cells[0].glyph, Glyph::Char('a'));
-        assert_eq!(s.history().back().unwrap().cells[1].glyph, Glyph::Char('b'));
+        assert!(matches!(snapshot.cells[3].glyph, Glyph::Char('中')));
+        assert!(matches!(snapshot.cells[4].glyph, Glyph::Continuation));
+        assert!(matches!(snapshot.cells[5].glyph, Glyph::Char('c')));
+        assert_eq!(snapshot.cells[0].glyph, Glyph::Char('a'));
+        assert_eq!(snapshot.cells[1].glyph, Glyph::Char('b'));
     }
 
     #[test]
@@ -2249,11 +2266,104 @@ mod tests {
         let line_id = s.visible_rows()[0].logical_line_id;
         s.apply_event(AnsiEvent::CursorPosition { row: 1, col: 5 });
         s.resize(CellSize::new(2, 3)).unwrap();
-        assert_eq!(s.snapshot().cursor, Some(CellCoord::new(0, 1)));
+        // Since #555 both rows of the cursor's line stay on screen, and the
+        // empty row below it goes: at `2aab76c` the first went to history
+        // and the cursor read (0, 1).
+        assert_eq!(s.snapshot().cursor, Some(CellCoord::new(1, 1)));
         assert_eq!(s.visible_rows()[0].logical_line_id, line_id);
         s.resize(CellSize::new(2, 6)).unwrap();
         assert_eq!(s.snapshot().cursor, Some(CellCoord::new(0, 4)));
         assert_eq!(s.visible_rows()[0].logical_line_id, line_id);
+    }
+
+    /// Feed `bytes` through the full-screen parser, as a PTY's output is.
+    fn feed(s: &mut TerminalScreen, bytes: &[u8]) {
+        let mut parser = AnsiParser::with_profile(AnsiParserProfile::FullScreen);
+        for event in parser.feed(bytes) {
+            s.apply_event(event);
+        }
+    }
+
+    /// The visible rows as text, each with its trailing blanks gone.
+    fn lines(s: &TerminalScreen) -> Vec<String> {
+        let snapshot = s.snapshot();
+        text(&snapshot)
+            .chars()
+            .collect::<Vec<_>>()
+            .chunks(snapshot.size.cols as usize)
+            .map(|row| row.iter().collect::<String>().trim_end().to_owned())
+            .collect()
+    }
+
+    /// #555: the cursor on row 2 of a 10-row screen with empty rows below
+    /// it. A shrink to 4 rows spends those rows, so the cursor's row and
+    /// the rows above it stay on screen with the cursor on its row; at
+    /// `2aab76c` the split by count sent all three to history and the
+    /// cursor fell to the bottom-left. Growing back pads below.
+    #[test]
+    fn a_shrink_spends_the_empty_rows_below_the_cursor_before_content() {
+        let mut s = screen(10, 8);
+        feed(&mut s, b"one\r\ntwo\r\n> ");
+        assert_eq!(s.snapshot().cursor, Some(CellCoord::new(2, 2)));
+        s.resize(CellSize::new(4, 8)).unwrap();
+        assert_eq!(lines(&s), ["one", "two", ">", ""]);
+        assert_eq!(s.snapshot().cursor, Some(CellCoord::new(2, 2)));
+        assert!(s.history().is_empty());
+        s.resize(CellSize::new(10, 8)).unwrap();
+        assert_eq!(lines(&s)[..4], ["one", "two", ">", ""]);
+        assert_eq!(s.snapshot().cursor, Some(CellCoord::new(2, 2)));
+        assert!(s.history().is_empty());
+    }
+
+    /// #555 by width: a narrower screen rewraps a line into two rows while
+    /// empty rows sit below the cursor. The empty row goes, not the
+    /// wrapped line's first row; at `2aab76c` that row went to history.
+    #[test]
+    fn a_narrowing_that_adds_rows_spends_the_empty_rows_below_the_cursor() {
+        let mut s = screen(5, 6);
+        feed(&mut s, b"abcdef\r\n> ");
+        assert_eq!(s.snapshot().cursor, Some(CellCoord::new(1, 2)));
+        s.resize(CellSize::new(5, 3)).unwrap();
+        assert_eq!(lines(&s), ["abc", "def", ">", "", ""]);
+        assert!(s.visible_rows()[0].soft_wrapped);
+        assert_eq!(s.snapshot().cursor, Some(CellCoord::new(2, 2)));
+        assert!(s.history().is_empty());
+    }
+
+    /// #555's control: with no empty row below the cursor a shrink sends
+    /// the top rows to history, as it did at `2aab76c`.
+    #[test]
+    fn a_shrink_with_no_empty_row_below_the_cursor_sends_the_top_to_history() {
+        let mut s = screen(4, 8);
+        feed(&mut s, b"a\r\nb\r\nc\r\n> ");
+        assert_eq!(s.snapshot().cursor, Some(CellCoord::new(3, 2)));
+        s.resize(CellSize::new(2, 8)).unwrap();
+        assert_eq!(lines(&s), ["c", ">"]);
+        assert_eq!(s.snapshot().cursor, Some(CellCoord::new(1, 2)));
+        let history: Vec<_> = s
+            .history()
+            .iter()
+            .map(|row| row.cells[0].glyph.clone())
+            .collect();
+        assert_eq!(history, [Glyph::Char('a'), Glyph::Char('b')]);
+    }
+
+    /// #555's bound: a blank row with a style of its own is content and
+    /// stays, and the empty rows after it are spent first; when they are
+    /// too few the top goes to history, the cursor's row kept on screen.
+    #[test]
+    fn a_shrink_keeps_a_styled_blank_row_and_spends_only_empty_ones() {
+        let mut s = screen(6, 8);
+        feed(&mut s, b"one\r\n> \x1b[3;1H\x1b[44m\x1b[2K\x1b[0m\x1b[2;3H");
+        assert_eq!(s.snapshot().cursor, Some(CellCoord::new(1, 2)));
+        let styled = s.visible_rows()[2].cells[0].style;
+        assert_ne!(styled, Style::default());
+        s.resize(CellSize::new(2, 8)).unwrap();
+        assert_eq!(lines(&s), [">", ""]);
+        assert_eq!(s.visible_rows()[1].cells[0].style, styled);
+        assert_eq!(s.snapshot().cursor, Some(CellCoord::new(0, 2)));
+        assert_eq!(s.history().len(), 1);
+        assert_eq!(s.history()[0].cells[0].glyph, Glyph::Char('o'));
     }
 
     #[test]

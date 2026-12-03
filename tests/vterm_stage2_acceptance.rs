@@ -20,7 +20,7 @@ use pmacs::statusline::{
 use pmacs::terminal::{TerminalProcessState, TerminalSpec, TerminalViewKey};
 use pmacs::window::WindowId;
 
-use common::pty::{PmacsPty, spawn_pmacs_in_pty};
+use common::pty::{PmacsPty, ScreenTui, spawn_pmacs_in_pty, spawn_pmacs_in_pty_tapped};
 
 fn tick_until(
     state: &mut EditorState,
@@ -1054,6 +1054,126 @@ fn real_tui_terminal_smoke_restores_host_after_output_input_resize_scroll_copy_a
     assert!(
         output.windows(8).any(|window| window == b"\x1b[?2004l"),
         "pmacs must disable host bracketed paste on exit"
+    );
+}
+
+/// The output #555's row prints, in order, one line to a row.
+const SHRINK_555_OUTPUT: [&str; 5] = ["out-111", "out-222", "out-333", "out-444", "out-555"];
+
+/// The row of the prompt that stands right after [`SHRINK_555_OUTPUT`]
+/// on the TUI's screen, if it does.
+fn shrink_555_prompt_row(tui: &ScreenTui) -> Option<usize> {
+    let rows: Vec<String> = tui.rows().iter().map(|r| r.trim_end().to_owned()).collect();
+    let first = rows.iter().position(|r| r == SHRINK_555_OUTPUT[0])?;
+    let prompt = first + SHRINK_555_OUTPUT.len();
+    (rows.get(first..prompt)? == SHRINK_555_OUTPUT && rows.get(prompt)? == "P555$")
+        .then_some(prompt)
+}
+
+/// #555 on a real TUI: bash in `*terminal*` in the main window, five
+/// lines of output and its prompt at the top of a cleared screen with
+/// empty rows below, then the host terminal made smaller. The output
+/// and the prompt are still in the window, the caret on the prompt; at
+/// `2aab76c` the shrink sent them to scrollback and the window showed
+/// empty rows. Grown back, the window shows them once, where they were.
+///
+/// bash because CI's runners have it at `/bin/bash`; `--norc` and
+/// `--noprofile` read nothing of the machine's, the prompt comes from
+/// the environment, and macOS's bash 3.2 is told not to print its
+/// notice about zsh. Each output line is the shell's own arithmetic, so
+/// the typed line's echo is never taken for it, and the screen clear
+/// removes that echo before the output is printed.
+#[test]
+fn a_host_shrink_keeps_a_shells_output_and_prompt_in_the_window() {
+    let temp = tempfile::TempDir::new().expect("tempdir");
+    let home = temp.path().join("home");
+    let config_root = temp.path().join("config");
+    fs::create_dir_all(&home).expect("home");
+    fs::create_dir_all(config_root.join("pmacs")).expect("config dir");
+    fs::write(
+        config_root.join("pmacs/init.lua"),
+        r#"pmacs.terminal.open {
+  command = "/bin/bash",
+  args = { "--noprofile", "--norc" },
+  env = { PS1 = "P555$ ", HISTFILE = "/dev/null", BASH_SILENCE_DEPRECATION_WARNING = "1" },
+  display = "current",
+}
+"#,
+    )
+    .expect("write init.lua");
+    let (pty, tap) = spawn_pmacs_in_pty_tapped(
+        &[],
+        &[
+            ("HOME", home.as_path()),
+            ("XDG_CONFIG_HOME", config_root.as_path()),
+            ("TERM", Path::new("xterm-256color")),
+        ],
+        30,
+        80,
+    );
+    let mut tui = ScreenTui::new(pty, tap, 30, 80);
+    let limit = Duration::from_secs(30);
+    tui.wait_for(limit, "bash's prompt", &|t| t.screen_contains("P555$"));
+    tui.write(b"printf '\\033[H\\033[2J'; for i in 1 2 3 4 5; do echo out-$((i*111)); done\r");
+    tui.settle(
+        Duration::from_millis(500),
+        limit,
+        "the output and the prompt at the top of the window",
+        &|t| shrink_555_prompt_row(t).is_some(),
+    );
+    // The premise: the prompt near the top, the caret on it, and at
+    // least ten empty rows below it, which a split by count would keep.
+    let before = shrink_555_prompt_row(&tui).expect("settled on it");
+    let rows = tui.rows();
+    assert!(
+        before < 8
+            && tui.cursor() == Some(CellCoord::new(before as u32, 6))
+            && rows[before + 1..=before + 10]
+                .iter()
+                .all(|r| r.trim().is_empty()),
+        "premise: the prompt near the top with empty rows below it; {}",
+        tui.describe()
+    );
+
+    // Twelve rows: the terminal's window loses eighteen of its rows.
+    // The modelled screen keeps the old frame's top rows until the TUI
+    // repaints, so the read waits for the terminal's mode line, which
+    // the old frame had on a row the shrink cut.
+    tui.resize(12, 80);
+    tui.settle(
+        Duration::from_millis(500),
+        limit,
+        "the TUI repainted at twelve rows",
+        &|t| t.screen_contains("*terminal:"),
+    );
+    let after = shrink_555_prompt_row(&tui);
+    assert!(
+        after.is_some_and(|row| tui.cursor() == Some(CellCoord::new(row as u32, 6))),
+        "after the shrink the output and the prompt are in the window, the caret on \
+         the prompt; {}",
+        tui.describe()
+    );
+
+    // Grown back, the mode line returns to the bottom, and the output and
+    // one prompt stand where they stood before the shrink.
+    tui.resize(30, 80);
+    tui.settle(
+        Duration::from_millis(500),
+        limit,
+        "the TUI repainted at thirty rows",
+        &|t| t.rows()[20..].iter().any(|r| r.contains("*terminal:")),
+    );
+    let prompts = tui
+        .rows()
+        .iter()
+        .filter(|r| r.trim_end() == "P555$")
+        .count();
+    assert!(
+        shrink_555_prompt_row(&tui) == Some(before)
+            && prompts == 1
+            && tui.cursor() == Some(CellCoord::new(before as u32, 6)),
+        "grown back, the output and one prompt where they were; {}",
+        tui.describe()
     );
 }
 
