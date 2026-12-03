@@ -4459,6 +4459,9 @@ impl EditorState {
     ///     `widest − viewport`, saturating at zero, and pinned to zero
     ///     under wrap.
     ///
+    /// A terminal window takes the terminal router instead. A press of any
+    /// button in its content focuses it (#556); the wheel and motion do not.
+    ///
     /// Mouse moves with no buttons (`Moved`) and other buttons are
     /// ignored. Clicks on a window's mode line are also ignored
     /// (the click neither activates the window nor positions the
@@ -4561,6 +4564,15 @@ impl EditorState {
             if local_row >= inner_rows || content_size.rows == 0 || content_size.cols == 0 {
                 self.mouse_click = None;
                 return;
+            }
+            // #556: a press in a terminal's content focuses its window, as
+            // a press in a document does and as `C-x o` would, so the next
+            // key reaches the child. The gesture is then handled as before.
+            // The wheel and bare motion do not focus, as a wheel over a
+            // document does not (`docs/divergences.md` has the semantic
+            // routes, which focus on the wheel too).
+            if matches!(ev.kind, MouseEventKind::Down(_)) {
+                self.core.borrow_mut().focus_window(frontend_id, win_id);
             }
             let local = CellCoord::new(local_row, cell_col.saturating_sub(rect.origin.col));
             self.dispatch_terminal_mouse(

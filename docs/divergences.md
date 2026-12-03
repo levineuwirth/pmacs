@@ -360,3 +360,19 @@ whole. Under one cap a growing register squeezes the rules.
   the project sidebar is still in force: a sidebar root is a new root
   convention and waits on the workspace object, and only restore was
   released from that gate (D16).
+- **The wheel over a terminal.** A press of any button in a terminal's
+  content focuses its window on both frontends, and bare motion focuses
+  it on neither (#556 brought the grid to the semantic routes' press).
+  They differ on the wheel. A semantic frontend's wheel over its
+  document terminal or a terminal panel focuses it, as every non-hover
+  gesture there does (Q#BP16: the terminal router claims the PTY's
+  controller on the wheel, and the panel was to activate where it
+  claims). The grid scrolls a terminal under the wheel without focusing
+  it, as it scrolls a document, so the next key goes where it went
+  before the wheel; a key into a shell the user only scrolled to read is
+  the surprise #556 removed, the other way round. The wheel still
+  claims the PTY's controller in the grid, and the next tick releases
+  it, as it releases any controller whose window is not the frontend's
+  active one, so a terminal scrolled there keeps its size. Accepted at
+  #556 (2026-12-03). Removed when the two agree, which is a
+  ruling on one of them.
