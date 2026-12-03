@@ -144,6 +144,22 @@
 //!   `textDocument/formatting` reply for that many milliseconds before
 //!   it is written (E7.3: a formatter that answers after a save's
 //!   bounded wait has given up).
+//! * In every mode (#558), formatting's capability and answer:
+//!   `PMACS_FAKE_LSP_NO_FORMAT_PROVIDER`, when set, leaves
+//!   `documentFormattingProvider` out of the `initialize` answer, a
+//!   server that does not format (basedpyright's shape);
+//!   `PMACS_FAKE_LSP_FORMAT_REGISTER=<language>` sends
+//!   `client/registerCapability` for `textDocument/formatting` (id
+//!   `fake-format`) right after `initialized`, its `documentSelector`
+//!   `[{ "language": <language> }]`, or null for `*`, so a server
+//!   that formats only by a later registration can be built with the
+//!   knob above; with it set, a `didOpen` or `didChange` carrying
+//!   `PMACS-UNREGISTER-FORMAT` sends `client/unregisterCapability` for
+//!   that registration, once; `PMACS_FAKE_LSP_FORMAT_ERROR_CODE=<code>`
+//!   answers `textDocument/formatting` with a JSON-RPC error of that
+//!   code (`-32601`, `MethodNotFound`, as basedpyright answers) instead
+//!   of edits. The client's answers to these two requests (ids 9400
+//!   and 9401) reach the message sink and are not echoed back.
 //! * If launched with `PMACS_FAKE_LSP_MODE=semantichold` (E6b.3): a
 //!   full-only, range-capable semantic-token server whose answers are
 //!   computed from the document it holds --- every maximal run of ASCII
@@ -299,6 +315,8 @@ fn main() {
     // notification, and how many have fired.
     let mut publish_plan: Option<Vec<serde_json::Value>> = None;
     let mut publish_fired: usize = 0;
+    // #558: `PMACS-UNREGISTER-FORMAT` unregisters formatting once.
+    let mut format_unregistered = false;
     loop {
         let body = match read_frame(&mut stdin) {
             Ok(Some(b)) => b,
@@ -364,6 +382,45 @@ fn main() {
             }
             loop {
                 std::thread::park();
+            }
+        }
+        // #558: formatting by registration; the client's answers are
+        // dropped after the message sink below has recorded them.
+        if let Ok(language) = std::env::var("PMACS_FAKE_LSP_FORMAT_REGISTER") {
+            if method == "initialized" {
+                let selector = if language == "*" {
+                    serde_json::Value::Null
+                } else {
+                    serde_json::json!([{ "language": language }])
+                };
+                write_frame(
+                    &mut stdout,
+                    &serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 9400,
+                        "method": "client/registerCapability",
+                        "params": { "registrations": [{
+                            "id": "fake-format",
+                            "method": "textDocument/formatting",
+                            "registerOptions": { "documentSelector": selector }
+                        }] }
+                    }),
+                );
+            }
+            if !format_unregistered && carries_text(&method, &params, "PMACS-UNREGISTER-FORMAT") {
+                format_unregistered = true;
+                write_frame(
+                    &mut stdout,
+                    &serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": 9401,
+                        "method": "client/unregisterCapability",
+                        "params": { "unregisterations": [{
+                            "id": "fake-format",
+                            "method": "textDocument/formatting"
+                        }] }
+                    }),
+                );
             }
         }
         // T M4.5 `wsconfig`: the client's reply to the
@@ -484,6 +541,16 @@ fn main() {
             });
             let _ = writeln!(f, "{line}");
         }
+        // #558: the client's answer to a formatting registration or
+        // unregistration is recorded above and not echoed back.
+        if method.is_empty()
+            && matches!(
+                id.as_ref().and_then(serde_json::Value::as_u64),
+                Some(9400 | 9401)
+            )
+        {
+            continue;
+        }
         // E10v.5: a planned result for this method.
         if let (Some(idv), Ok(path)) = (&id, std::env::var("PMACS_FAKE_LSP_RESULT_PLAN"))
             && let Some(result) = std::fs::read_to_string(&path)
@@ -535,6 +602,13 @@ fn main() {
                         "serverInfo": { "name": "pmacs-fake-lsp", "version": "0.1.0" }
                     }
                 });
+                // #558: a server that does not format, or formats only
+                // by a later registration.
+                if std::env::var_os("PMACS_FAKE_LSP_NO_FORMAT_PROVIDER").is_some()
+                    && let Some(caps) = resp["result"]["capabilities"].as_object_mut()
+                {
+                    caps.remove("documentFormattingProvider");
+                }
                 // E10a.3: `PMACS_FAKE_LSP_POSITION_ENCODING` names the
                 // encoding to negotiate in any mode (`utf-8`, as
                 // rust-analyzer does); the mode-specific settings below
@@ -1501,6 +1575,24 @@ fn main() {
                 // so a save's bounded wait can be exceeded by a server
                 // that then answers --- the late-answer path.
                 hold_for("PMACS_FAKE_LSP_FORMAT_HOLD_MS", None);
+                // #558: an error in place of edits, with the code given.
+                if let Some(code) = std::env::var("PMACS_FAKE_LSP_FORMAT_ERROR_CODE")
+                    .ok()
+                    .and_then(|c| c.parse::<i64>().ok())
+                {
+                    write_frame(
+                        &mut stdout,
+                        &serde_json::json!({
+                            "jsonrpc": "2.0",
+                            "id": idv,
+                            "error": {
+                                "code": code,
+                                "message": "Unhandled method textDocument/formatting"
+                            }
+                        }),
+                    );
+                    continue;
+                }
                 // Synthetic two-edit reply: trim leading whitespace on
                 // line 0 and append a semicolon at line 3, col 7.
                 let resp = serde_json::json!({
@@ -2226,10 +2318,14 @@ fn main() {
 /// Whether a `didOpen` or `didChange` carries `stopanswering`'s command,
 /// the text `PMACS-STOP-ANSWERING`.
 fn carries_stop_command(method: &str, params: &serde_json::Value) -> bool {
-    const COMMAND: &str = "PMACS-STOP-ANSWERING";
+    carries_text(method, params, "PMACS-STOP-ANSWERING")
+}
+
+/// Whether a `didOpen`'s text or a `didChange`'s changes carry `command`.
+fn carries_text(method: &str, params: &serde_json::Value, command: &str) -> bool {
     let has = |v: Option<&serde_json::Value>| {
         v.and_then(serde_json::Value::as_str)
-            .is_some_and(|text| text.contains(COMMAND))
+            .is_some_and(|text| text.contains(command))
     };
     match method {
         "textDocument/didOpen" => has(params.get("textDocument").and_then(|d| d.get("text"))),

@@ -27,6 +27,13 @@ here gone stale covers the shape next to the defect.
   `PMACS_FAKE_LSP_RESULT_HOLD_MS`), and the capabilities and message
   sinks (`PMACS_FAKE_LSP_CAPABILITIES_SINK`,
   `PMACS_FAKE_LSP_MESSAGE_SINK`).
+- Formatting, any mode: no static provider
+  (`PMACS_FAKE_LSP_NO_FORMAT_PROVIDER`), a registration after
+  `initialized` for one language or all
+  (`PMACS_FAKE_LSP_FORMAT_REGISTER`, unregistered once by the text
+  `PMACS-UNREGISTER-FORMAT`), an error code in place of edits
+  (`PMACS_FAKE_LSP_FORMAT_ERROR_CODE`), and a held answer
+  (`PMACS_FAKE_LSP_FORMAT_HOLD_MS`).
 - Watchers: `filewatch` (`RelativePattern` `**/*.txt`), `filewatchabs`
   (absolute glob), `filewatchflat` (no `**/`), `filewatchbare` (bare
   relative), `filewatchrereg` (one id twice), `filewatchjoin`,
