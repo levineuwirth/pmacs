@@ -1177,6 +1177,438 @@ fn a_host_shrink_keeps_a_shells_output_and_prompt_in_the_window() {
     );
 }
 
+// ---------------------------------------------------------------------------
+// #556: a press on a terminal window focuses it
+// ---------------------------------------------------------------------------
+
+/// The lines of `doc.txt`, the document every #556 row opens.
+const F556_DOC: &str = "doc556 one\ndoc556 two\ndoc556 three\n";
+
+/// `C-c <f6>`: the report from a terminal (the escape, then a fresh
+/// sequence) and from a document (a sequence `init.lua` binds) alike.
+const F556_REPORT_KEYS: &[u8] = b"\x03\x1b[17~";
+const F5: &[u8] = b"\x1b[15~";
+const F7: &[u8] = b"\x1b[18~";
+const F8: &[u8] = b"\x1b[19~";
+const F9: &[u8] = b"\x1b[20~";
+
+/// One #556 row's files: `doc.txt`, a home and config root of its own, the
+/// report the editor writes, and the reporting child's script.
+struct F556Files {
+    _temp: tempfile::TempDir,
+    doc: std::path::PathBuf,
+    home: std::path::PathBuf,
+    config_root: std::path::PathBuf,
+    report: std::path::PathBuf,
+    reports: usize,
+}
+
+impl F556Files {
+    fn new() -> Self {
+        let temp = tempfile::TempDir::new().expect("tempdir");
+        let doc = temp.path().join("doc.txt");
+        let home = temp.path().join("home");
+        let config_root = temp.path().join("config");
+        let report = temp.path().join("f556.report");
+        let reader = temp.path().join("reader.sh");
+        fs::write(&doc, F556_DOC).expect("doc.txt");
+        fs::create_dir_all(&home).expect("home");
+        fs::create_dir_all(config_root.join("pmacs")).expect("config dir");
+        // A child that turns on SGR mouse reporting and prints what it
+        // reads, ESC as `^`, so a report it heard stands on its screen.
+        // Button-event tracking (`?1002`), which reports the release too:
+        // pmacs's emulator reads `?1000` as X10, presses alone.
+        fs::write(
+            &reader,
+            "printf '\\033[?1002h\\033[?1006h'\n\
+             stty -icanon -echo min 1 time 0\n\
+             echo READER556\n\
+             while IFS= read -r -n 1 -d '' c; do\n\
+             \x20 case \"$c\" in $'\\033') printf '^' ;; *) printf '%s' \"$c\" ;; esac\n\
+             done\n",
+        )
+        .expect("reader.sh");
+        fs::write(
+            config_root.join("pmacs/init.lua"),
+            f556_init_lua(&doc, &report, &reader),
+        )
+        .expect("init.lua");
+        Self {
+            _temp: temp,
+            doc,
+            home,
+            config_root,
+            report,
+            reports: 0,
+        }
+    }
+
+    /// Ask the editor which window this frontend has active, and read its
+    /// answer: `active`, the buffer's name, and the caret's `line` and `col`.
+    fn report(&mut self, tui: &mut ScreenTui) -> std::collections::HashMap<String, String> {
+        self.reports += 1;
+        let status = format!("f556: reported {}", self.reports);
+        tui.write(F556_REPORT_KEYS);
+        tui.wait_for(Duration::from_secs(20), &status, &|t| {
+            t.screen_contains(&status)
+        });
+        fs::read_to_string(&self.report)
+            .expect("the report")
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .collect()
+    }
+}
+
+/// The `init.lua` every #556 row runs, in the TUI or in the daemon.
+///
+/// `<f5>`: a document above and bash in `*terminal*` below. `<f9>`: the
+/// same with the reporting child for bash. `<f7>`: bash above and the
+/// document below. `<f8>`: bash in the bottom panel. Each leaves the
+/// terminal focused, as `C-c t` does, so the PTY takes its window's size
+/// before the row moves focus away (a terminal whose window is not active
+/// loses the controller at the next tick, and with it the resize).
+/// `C-c <f6>` and `<f6>`: the report.
+fn f556_init_lua(doc: &Path, report: &Path, reader: &Path) -> String {
+    format!(
+        r#"pmacs.lsp.config = {{}}
+local DOC = {doc:?}
+local REPORT = {report:?}
+local READER = {reader:?}
+local reports = 0
+local function terminal(args, display)
+  return pmacs.terminal.open {{
+    command = "/bin/bash",
+    args = args,
+    env = {{ PS1 = "P556$ ", HISTFILE = "/dev/null", BASH_SILENCE_DEPRECATION_WARNING = "1" }},
+    display = display,
+  }}
+end
+local function shell(display) return terminal({{ "--noprofile", "--norc" }}, display) end
+pmacs.command.define {{
+  name = "f556.report",
+  description = "Write the active window's buffer and caret, for a #556 row.",
+  fn = function()
+    reports = reports + 1
+    local f = assert(io.open(REPORT, "w"))
+    f:write("active=", pmacs.describe.buffer(pmacs.window.buffer()).name, "\n")
+    f:write("line=", tostring(pmacs.editor.cursor_line()), "\n")
+    f:write("col=", tostring(pmacs.editor.cursor_col()), "\n")
+    f:close()
+    pmacs.editor.set_status("f556: reported " .. reports)
+  end,
+}}
+local function below(open)
+  return function()
+    pmacs.command.invoke("window.split-horizontal")
+    pmacs.command.invoke("window.focus-next")
+    open()
+  end
+end
+pmacs.command.define {{
+  name = "f556.below",
+  description = "A document above, bash below.",
+  fn = below(function() shell("current") end),
+}}
+pmacs.command.define {{
+  name = "f556.below-reader",
+  description = "A document above, the reporting child below.",
+  fn = below(function() terminal({{ "--noprofile", "--norc", READER }}, "current") end),
+}}
+pmacs.command.define {{
+  name = "f556.above",
+  description = "Bash above, a document below.",
+  fn = function()
+    pmacs.command.invoke("window.split-horizontal")
+    shell("current")
+  end,
+}}
+pmacs.command.define {{
+  name = "f556.panel",
+  description = "Bash in the bottom panel.",
+  fn = function() shell("panel") end,
+}}
+pmacs.keymap.bind {{ scope = "global", sequence = "<f6>", command = "f556.report" }}
+pmacs.keymap.bind {{ scope = "global", sequence = "C-c <f6>", command = "f556.report" }}
+pmacs.keymap.bind {{ scope = "global", sequence = "<f5>", command = "f556.below" }}
+pmacs.keymap.bind {{ scope = "global", sequence = "<f9>", command = "f556.below-reader" }}
+pmacs.keymap.bind {{ scope = "global", sequence = "<f7>", command = "f556.above" }}
+pmacs.keymap.bind {{ scope = "global", sequence = "<f8>", command = "f556.panel" }}
+"#,
+        doc = doc.display().to_string(),
+        report = report.display().to_string(),
+        reader = reader.display().to_string(),
+    )
+}
+
+/// A local TUI, 30 × 80, on `doc.txt`, with the #556 `init.lua`.
+fn f556_local_tui(files: &F556Files) -> ScreenTui {
+    let doc = files.doc.to_str().expect("utf-8");
+    let (pty, tap) = spawn_pmacs_in_pty_tapped(
+        &[doc],
+        &[
+            ("HOME", files.home.as_path()),
+            ("XDG_CONFIG_HOME", files.config_root.as_path()),
+            ("TERM", Path::new("xterm-256color")),
+        ],
+        30,
+        80,
+    );
+    let mut tui = ScreenTui::new(pty, tap, 30, 80);
+    tui.wait_for(Duration::from_secs(30), "doc.txt", &|t| {
+        t.screen_contains("doc556 one")
+    });
+    tui
+}
+
+/// Lay out with `key`, wait for bash's prompt (or the reader's banner),
+/// then focus the document with `C-c C-x o`, the terminal's escape and
+/// then `C-x o`, and wait for a quiet screen.
+fn f556_layout(tui: &mut ScreenTui, key: &[u8], ready: &str) {
+    tui.write(key);
+    tui.settle(
+        Duration::from_millis(500),
+        Duration::from_secs(30),
+        "the terminal beside the document",
+        &|t| t.screen_contains(ready) && t.screen_contains("*terminal"),
+    );
+    tui.write(b"\x03\x18o");
+    tui.settle(
+        Duration::from_millis(500),
+        Duration::from_secs(30),
+        "the document focused again",
+        &|_| true,
+    );
+}
+
+/// The screen row whose text, trimmed, starts with `prefix`.
+fn f556_row(tui: &ScreenTui, prefix: &str) -> Option<usize> {
+    tui.rows()
+        .iter()
+        .position(|r| r.trim_start().starts_with(prefix))
+}
+
+/// An SGR left press and release at the zero-based cell `(row, col)`.
+fn f556_click(tui: &mut ScreenTui, row: usize, col: usize) {
+    tui.write(format!("\x1b[<0;{c};{r}M\x1b[<0;{c};{r}m", c = col + 1, r = row + 1).as_bytes());
+}
+
+/// The witness the three routes share: the document focused, a left click
+/// in the terminal at bash's prompt, then a command typed. The shell runs
+/// it (its output stands alone on a row) and the report names the terminal.
+fn f556_click_reaches_the_shell(files: &mut F556Files, tui: &mut ScreenTui, route: &str) {
+    let premise = files.report(tui);
+    let prompt = f556_row(tui, "P556$");
+    assert!(
+        premise.get("active").map(String::as_str) == Some("doc.txt") && prompt.is_some(),
+        "{route}: premise: the document focused and bash's prompt on screen; report {premise:?}; {}",
+        tui.describe()
+    );
+    let prompt = prompt.expect("asserted");
+    f556_click(tui, prompt, 10);
+    // The caret moves to the shell's prompt once the click is answered,
+    // so the typing below is not raced against it. Not asserted here: at
+    // the base it never moves, and the assertion below says so.
+    let _ = tui.watch_for(Duration::from_secs(5), &|t| {
+        t.cursor().is_some_and(|c| c.row as usize == prompt)
+    });
+    tui.settle(
+        Duration::from_millis(300),
+        Duration::from_secs(10),
+        "after the click",
+        &|_| true,
+    );
+    tui.write(b"echo F556-$((5*111))\r");
+    let echoed = tui
+        .watch_for(Duration::from_secs(10), &|t| {
+            t.rows().iter().any(|r| r.trim_end() == "F556-555")
+        })
+        .is_some();
+    let after = files.report(tui);
+    assert!(
+        echoed
+            && after
+                .get("active")
+                .is_some_and(|name| name.starts_with("*terminal")),
+        "{route}: a click on the terminal then typed text reaches the shell, and the \
+         terminal's window is active; shell output seen: {echoed}; report {after:?}; {}",
+        tui.describe()
+    );
+}
+
+/// #556, the local TUI: a document above, bash in `*terminal*` below, the
+/// document focused. A left click in the terminal, then typed text: the
+/// shell runs it and the terminal's window is the active one. At
+/// `168f022` the click focused nothing, the text went into the document
+/// and the report named `doc.txt`.
+#[test]
+fn f556_a_click_on_a_terminal_window_sends_the_next_keys_to_its_shell() {
+    let mut files = F556Files::new();
+    let mut tui = f556_local_tui(&files);
+    f556_layout(&mut tui, F5, "P556$");
+    f556_click_reaches_the_shell(&mut files, &mut tui, "local TUI");
+}
+
+/// #556 through the daemon: the same layout in an attached TUI's own
+/// frontend, built by that frontend's key, and the same click and keys.
+#[test]
+fn f556_an_attached_tuis_click_on_a_terminal_window_sends_the_next_keys_to_its_shell() {
+    let mut files = F556Files::new();
+    let init = format!(
+        "{}\npmacs.buffer.find_or_open({:?})\n\
+         for _, b in ipairs(pmacs.buffer.list()) do\n\
+         \x20 if b:name() == '*scratch*' then pcall(pmacs.buffer.kill, b) end\n\
+         end\n",
+        fs::read_to_string(files.config_root.join("pmacs/init.lua")).expect("init.lua"),
+        files.doc.display().to_string()
+    );
+    let daemon = common::daemon::TestDaemon::spawn_with_env_and_init(&[], &init);
+    let socket = daemon.socket_path().to_str().expect("utf-8").to_owned();
+    // The TUI's own config root is empty: what it runs is the daemon's.
+    let tui_config = files.home.join("tui-config");
+    fs::create_dir_all(&tui_config).expect("tui config");
+    let (pty, tap) = spawn_pmacs_in_pty_tapped(
+        &["--attach", "--socket", &socket],
+        &[
+            ("HOME", files.home.as_path()),
+            ("XDG_CONFIG_HOME", tui_config.as_path()),
+            ("TERM", Path::new("xterm-256color")),
+        ],
+        30,
+        80,
+    );
+    let mut tui = ScreenTui::new(pty, tap, 30, 80);
+    tui.wait_for(
+        Duration::from_secs(30),
+        "doc.txt through the daemon",
+        &|t| t.screen_contains("doc556 one"),
+    );
+    f556_layout(&mut tui, F5, "P556$");
+    f556_click_reaches_the_shell(&mut files, &mut tui, "attached TUI");
+}
+
+/// #556, the bottom panel: bash in the panel, the document focused. A left
+/// click in the panel, then typed text, reaches the shell.
+#[test]
+fn f556_a_click_on_a_terminal_in_the_bottom_panel_sends_the_next_keys_to_its_shell() {
+    let mut files = F556Files::new();
+    let mut tui = f556_local_tui(&files);
+    f556_layout(&mut tui, F8, "P556$");
+    f556_click_reaches_the_shell(&mut files, &mut tui, "bottom panel");
+}
+
+/// #556's control: with the terminal focused, a click on the document
+/// still focuses the document and places point at the cell clicked.
+#[test]
+fn f556_control_a_click_on_the_document_still_focuses_it_and_places_point() {
+    let mut files = F556Files::new();
+    let mut tui = f556_local_tui(&files);
+    f556_layout(&mut tui, F5, "P556$");
+    tui.write(b"\x18o"); // C-x o: the terminal.
+    let premise = files.report(&mut tui);
+    assert!(
+        premise
+            .get("active")
+            .is_some_and(|name| name.starts_with("*terminal")),
+        "premise: the terminal focused by C-x o; report {premise:?}; {}",
+        tui.describe()
+    );
+    let row = tui.rows().iter().position(|r| r.contains("doc556 two"));
+    let row = row.unwrap_or_else(|| panic!("`doc556 two` on screen; {}", tui.describe()));
+    let col = tui.rows()[row].find("two").expect("two");
+    f556_click(&mut tui, row, col);
+    let after = files.report(&mut tui);
+    assert!(
+        after.get("active").map(String::as_str) == Some("doc.txt")
+            && after.get("line").map(String::as_str) == Some("1")
+            && after.get("col").map(String::as_str) == Some("7"),
+        "a click on `two` of `doc556 two` focuses the document with the caret there \
+         (line 1, column 7, zero-based); report {after:?}; {}",
+        tui.describe()
+    );
+}
+
+/// #556's control: with mouse reporting on in the child, the click still
+/// reaches the child, as an SGR report it prints, and the window is focused
+/// too. At `168f022` the child heard the click and the window stayed
+/// unfocused.
+#[test]
+fn f556_control_a_click_on_a_reporting_child_reaches_it_and_focuses_its_window() {
+    let mut files = F556Files::new();
+    let mut tui = f556_local_tui(&files);
+    f556_layout(&mut tui, F9, "READER556");
+    let premise = files.report(&mut tui);
+    let banner = f556_row(&tui, "READER556");
+    assert!(
+        premise.get("active").map(String::as_str) == Some("doc.txt") && banner.is_some(),
+        "premise: the document focused and the reporting child up; report {premise:?}; {}",
+        tui.describe()
+    );
+    let banner = banner.expect("asserted");
+    f556_click(&mut tui, banner + 1, 10);
+    // The terminal's own row and column, one-based, as the child hears them.
+    let heard = tui
+        .watch_for(Duration::from_secs(10), &|t| {
+            t.screen_contains("^[<0;11;") && t.screen_contains("M^[<0;11;")
+        })
+        .is_some();
+    let after = files.report(&mut tui);
+    assert!(
+        heard
+            && after
+                .get("active")
+                .is_some_and(|name| name.starts_with("*terminal")),
+        "the child hears the press and release as SGR reports, and the terminal's \
+         window is active; reports seen: {heard}; report {after:?}; {}",
+        tui.describe()
+    );
+}
+
+/// #556's control: bash above and the document below, the document
+/// focused. A press on the terminal's mode line, the divider between the
+/// two, arms the divider drag: dragged three rows down, the mode line
+/// follows. The document stays focused.
+#[test]
+fn f556_control_a_mode_line_press_arms_the_divider_drag_and_does_not_focus() {
+    let mut files = F556Files::new();
+    let mut tui = f556_local_tui(&files);
+    f556_layout(&mut tui, F7, "P556$");
+    let premise = files.report(&mut tui);
+    let mode_line = tui.rows().iter().position(|r| r.contains("*terminal"));
+    let doc_row = tui.rows().iter().position(|r| r.contains("doc556 one"));
+    assert!(
+        premise.get("active").map(String::as_str) == Some("doc.txt")
+            && mode_line.is_some_and(|m| doc_row.is_some_and(|d| m < d)),
+        "premise: the document focused, below the terminal's mode line; report \
+         {premise:?}; {}",
+        tui.describe()
+    );
+    let from = mode_line.expect("asserted");
+    let to = from + 3;
+    tui.write(
+        format!(
+            "\x1b[<0;5;{f}M\x1b[<32;5;{m}M\x1b[<32;5;{t}M\x1b[<0;5;{t}m",
+            f = from + 1,
+            m = from + 2,
+            t = to + 1
+        )
+        .as_bytes(),
+    );
+    let moved = tui
+        .watch_for(Duration::from_secs(10), &|t| {
+            t.rows().get(to).is_some_and(|r| r.contains("*terminal"))
+        })
+        .is_some();
+    let after = files.report(&mut tui);
+    assert!(
+        moved && after.get("active").map(String::as_str) == Some("doc.txt"),
+        "the press armed the drag (the mode line from row {from} to {to}) and the \
+         document kept focus; moved: {moved}; report {after:?}; {}",
+        tui.describe()
+    );
+}
+
 /// `strip_ansi` joins a run interrupted by escapes, WITHOUT inventing text.
 ///
 /// It backs the failure diagnostic in [`wait_for_output`], not the match: it
