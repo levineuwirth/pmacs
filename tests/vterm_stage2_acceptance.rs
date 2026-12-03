@@ -1609,6 +1609,64 @@ fn f556_control_a_mode_line_press_arms_the_divider_drag_and_does_not_focus() {
     );
 }
 
+/// #556's decision on the wheel: a wheel turn over a terminal scrolls it
+/// and does not focus it, as a wheel turn over a document does not. bash
+/// below fills its scrollback first, the document is focused, then the
+/// wheel goes up over the terminal: its mode line shows the scroll, and the
+/// report still names the document.
+#[test]
+fn f556_control_a_wheel_over_a_terminal_scrolls_it_and_keeps_focus() {
+    let mut files = F556Files::new();
+    let mut tui = f556_local_tui(&files);
+    tui.write(F5);
+    tui.settle(
+        Duration::from_millis(500),
+        Duration::from_secs(30),
+        "bash below the document",
+        &|t| t.screen_contains("P556$") && t.screen_contains("*terminal"),
+    );
+    // Forty lines into the terminal's scrollback, typed while it is focused.
+    tui.write(b"for i in $(seq 1 40); do echo line-$i; done\r");
+    tui.settle(
+        Duration::from_millis(500),
+        Duration::from_secs(30),
+        "the last line and the prompt after it",
+        &|t| t.rows().iter().any(|r| r.trim_end() == "line-40"),
+    );
+    tui.write(b"\x03\x18o");
+    tui.settle(
+        Duration::from_millis(500),
+        Duration::from_secs(30),
+        "the document focused again",
+        &|_| true,
+    );
+    let premise = files.report(&mut tui);
+    let row = tui.rows().iter().position(|r| r.trim_end() == "line-40");
+    assert!(
+        premise.get("active").map(String::as_str) == Some("doc.txt") && row.is_some(),
+        "premise: the document focused and the terminal's tail on screen; report \
+         {premise:?}; {}",
+        tui.describe()
+    );
+    let row = row.expect("asserted");
+    // SGR wheel up, button 64, over the terminal.
+    tui.write(format!("\x1b[<64;10;{}M", row + 1).as_bytes());
+    let scrolled = tui
+        .watch_for(Duration::from_secs(10), &|t| {
+            t.rows()
+                .iter()
+                .any(|r| r.contains("*terminal") && r.contains('\u{2191}'))
+        })
+        .is_some();
+    let after = files.report(&mut tui);
+    assert!(
+        scrolled && after.get("active").map(String::as_str) == Some("doc.txt"),
+        "the wheel scrolled the terminal and the document kept focus; scrolled: \
+         {scrolled}; report {after:?}; {}",
+        tui.describe()
+    );
+}
+
 /// `strip_ansi` joins a run interrupted by escapes, WITHOUT inventing text.
 ///
 /// It backs the failure diagnostic in [`wait_for_output`], not the match: it
