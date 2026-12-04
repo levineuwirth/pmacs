@@ -309,7 +309,10 @@ pmacs.lsp.config.yaml = pmacs.lsp.config.yaml or {
   command = "yaml-language-server",
   args = { "--stdio" },
   settings = {
-    yaml = {},
+    -- #558: `format.enable` is what `yaml-language-server` 1.15.0
+    -- needs to register its formatter (see `formatting_registrations`);
+    -- 1.24.0 formats with or without it.
+    yaml = { format = { enable = true } },
     http = {},
     ["[yaml]"] = {},
     editor = {},
@@ -3209,8 +3212,10 @@ end
 -- server that follows the spec does not register; one that does anyway
 -- is believed. The declaration stays false on purpose: Red Hat's
 -- `yaml-language-server` 1.24.0 advertises formatting statically only
--- to a client that cannot register, and registers it only when
--- `yaml.format.enable` is set, which the default config does not set.
+-- to a client that cannot register it. Its 1.15.0 (CI's pin) never
+-- advertises it, and registers it only for a client declaring
+-- `rangeFormatting.dynamicRegistration` (src/lsp.rs declares it) with
+-- `yaml.format.enable` set, which the default YAML config sets below.
 --
 -- formatting_registrations[tostring(sid)][registration id] = the
 -- registration's `documentSelector`, or false for none. A generation's
@@ -4231,6 +4236,15 @@ end
 --- flushed (`attachment_for_request`), so the server formats the text
 --- the buffer holds. The wait pumps the supervisor and the server's
 --- frames and nothing else; see `LspManager::wait_for_formatting`.
+-- For tests (#558): whether the server of the buffer a save would
+-- format says it formats it: true, false, or nil while it initializes
+-- (no attachment: nil). A registration arrives after `initialized`.
+function pmacs.lsp._formats_for_tests()
+  local rec = pmacs.lsp.attachment_for_request()
+  if not rec then return nil end
+  return server_formats(rec)
+end
+
 function pmacs.lsp.format_buffer_sync(timeout_ms)
   local rec = pmacs.lsp.attachment_for_request()
   if not rec then return "no-server" end

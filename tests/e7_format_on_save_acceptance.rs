@@ -750,6 +750,13 @@ fn real_server_formats_on_save(command: &str, language: &str, name: &str, text: 
          end return false end)()"
     );
     assert!(pump_lua_flag(&mut s, &up, 30), "{command} initialized");
+    // A server may say it formats only by a registration after
+    // `initialized` (yaml-language-server 1.15.0, CI's pin).
+    assert!(
+        pump_lua_flag(&mut s, "pmacs.lsp._formats_for_tests() == true", 30),
+        "{command} says it formats; it says {:?}",
+        eval::<String>(&s, "return tostring(pmacs.lsp._formats_for_tests())")
+    );
     exec(&s, "pmacs.config.set('lsp.format-on-save', true)");
     exec(
         &s,
