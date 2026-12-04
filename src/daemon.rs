@@ -12327,15 +12327,18 @@ mod tests {
         );
     }
 
-    /// R2-5: Q#BP16 keeps scroll-without-focus for a NON-terminal panel.
-    /// Non-`Move` activation is the terminal-specific clause, because the
-    /// shared terminal adapter claims the controller for wheel steps too.
+    /// #561: the wheel never focuses, on any route (the owner's ruling of
+    /// 2026-12-03). A wheel step scrolls a panel of either kind without
+    /// focusing it, and a press then focuses it. Q#BP16 had a terminal
+    /// panel activate on the wheel because the shared terminal adapter
+    /// claims the controller for wheel steps too; liveness releases that
+    /// claim at the next tick, so the claim needs no focus.
     #[test]
     #[allow(
         clippy::too_many_lines,
         reason = "the two panel kinds are the discriminating pair and must share one fixture shape"
     )]
-    fn a_wheel_step_focuses_a_terminal_panel_but_not_a_document_panel() {
+    fn a_wheel_step_focuses_neither_panel_kind() {
         use crate::terminal::TerminalSpec;
 
         // --- non-terminal panel: the wheel must NOT focus -------------
@@ -12399,7 +12402,7 @@ mod tests {
             "click-to-focus is unchanged"
         );
 
-        // --- terminal panel: every non-Move gesture DOES focus --------
+        // --- terminal panel: the wheel must NOT focus either ----------
         let mut editor = crate::editor::EditorState::new();
         let fid = FrontendId(715);
         let (document, panel) = semantic_panel_view(&editor, fid, true);
@@ -12453,10 +12456,31 @@ mod tests {
         );
         assert_eq!(
             editor.core.borrow().views[&fid].active,
+            document,
+            "#561: wheel motion over a terminal panel scrolls without focus"
+        );
+
+        // …while a press still focuses it.
+        dispatch_panel_event(
+            &mut editor,
+            fid,
+            LEGACY_PANEL_VERSION,
+            &mut semantic_states,
+            &mut HashMap::new(),
+            FrontendEvent::PanelPointer {
+                frontend_id: fid,
+                geometry_epoch,
+                panel_epoch,
+                buffer_id: terminal_buffer,
+                coord: pmacs_protocol::CellCoord::new(0, 0),
+                kind: pmacs_protocol::MouseKind::Down(pmacs_protocol::MouseButton::Left),
+                mods: pmacs_protocol::Modifiers::default(),
+            },
+        );
+        assert_eq!(
+            editor.core.borrow().views[&fid].active,
             panel,
-            "R2-5: a TERMINAL panel activates on every non-Move gesture, \
-             because the shared adapter claims the controller for wheel \
-             steps too"
+            "click-to-focus is unchanged on a terminal panel"
         );
     }
 

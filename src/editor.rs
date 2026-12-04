@@ -2852,11 +2852,15 @@ impl EditorState {
         if coord.row >= size.rows || coord.col >= size.cols {
             return false;
         }
-        // Bottom-panel §1.3 #11 — Projection + focus. A non-hover
-        // gesture on the DOCUMENT terminal means "work here", so it
-        // takes focus back out of a panel before the gesture replays;
-        // bare hover neither focuses nor claims the controller.
-        if !matches!(kind, TerminalMouseKind::Move) {
+        // Bottom-panel §1.3 #11 — Projection + focus. A PRESS on the
+        // DOCUMENT terminal means "work here", so it takes focus back out
+        // of a panel before the gesture replays. The wheel, motion, a drag
+        // and a release do not focus, on any route (#561, the owner's
+        // ruling of 2026-12-03): the wheel still claims the controller
+        // below, and `sync_terminal_controller_liveness` releases that
+        // claim at the next tick, as in the grid, so a terminal scrolled
+        // while unfocused keeps its size. Bare hover does not even claim.
+        if matches!(kind, TerminalMouseKind::Down(_)) {
             let mut core = self.core.borrow_mut();
             if let Some(win_id) = core.primary_document_window(frontend_id) {
                 core.focus_window(frontend_id, win_id);
@@ -3337,10 +3341,9 @@ impl EditorState {
         // and the only question left is whether it is a content gesture.
         let consumed = if on_chrome {
             // Q#BP-R2, step 3 of the ordering: a terminal panel's chrome
-            // wheel is consumed BEFORE focus, before `active_frontend`,
-            // and before any controller claim. Placing it after
-            // activation would leave the wheel changing focus while
-            // scrolling nothing.
+            // wheel is consumed before `active_frontend` and before any
+            // controller claim. Placing it after them would leave the
+            // wheel claiming the child while scrolling nothing.
             //
             // TUI parity for the rest: a terminal never sees a chrome
             // coordinate (`dispatch_mouse` rejects every kind above
@@ -3362,22 +3365,22 @@ impl EditorState {
 
     /// Apply a classified panel gesture to its target (Q#BP-R4).
     ///
-    /// **Activation is not uniform, and Q#BP16 says so explicitly.** A
-    /// **press** focuses any panel — that is click-to-focus, and
-    /// `Down(Right)` is the context-menu gesture, so both buttons count.
-    /// Everything else depends on what the panel holds:
+    /// **Only a press focuses, on either kind** (#561, the owner's ruling
+    /// of 2026-12-03: the wheel never focuses, on any route). A **press**
+    /// focuses any panel — that is click-to-focus, and `Down(Right)` is
+    /// the context-menu gesture, so every button counts. The wheel, a
+    /// drag and a release do not: a wheel notch moves the panel's
+    /// viewport without selecting the window, as `dispatch_mouse` does in
+    /// the grid (and preserves a kill chain for the same reason).
     ///
-    /// * a **terminal** panel activates on *every* non-`Move` gesture,
-    ///   because the shared terminal adapter claims the controller for
-    ///   wheel, press, drag, and release alike — leaving a wheel step
-    ///   unactivated would hand the child to a window that does not own
-    ///   focus;
-    /// * a **document** panel keeps today's **scroll-without-focus**
-    ///   behaviour, matching `dispatch_mouse`, where a wheel notch moves
-    ///   a viewport without selecting the window (and preserves a kill
-    ///   chain for the same reason).
-    ///
-    /// Review round 1 (R2-5) found the terminal clause applied to both.
+    /// Q#BP16 had a terminal panel activate on every non-`Move` gesture,
+    /// because the shared terminal adapter claims the controller for
+    /// wheel, press, drag and release alike. The claim needs no focus:
+    /// `sync_terminal_controller_liveness` releases a controller whose
+    /// window is not the frontend's active one at the next tick, so a
+    /// terminal panel scrolled while unfocused keeps its PTY's size, as a
+    /// grid terminal does since #556. A terminal gesture other than `Move`
+    /// still makes this frontend the acting one, focused or not.
     /// Bare hover neither focuses nor claims, on either kind.
     ///
     /// **Only `Accepted` reaches a target.** A `Consumed` disposition
@@ -3402,14 +3405,13 @@ impl EditorState {
             return None;
         };
 
-        let activates = if target.is_terminal {
-            !matches!(kind, PKind::Move)
-        } else {
-            matches!(kind, PKind::Down(_))
-        };
-        if activates {
+        let focuses = matches!(kind, PKind::Down(_));
+        let acts = focuses || (target.is_terminal && !matches!(kind, PKind::Move));
+        if acts {
             let mut core = self.core.borrow_mut();
-            core.focus_window(frontend_id, target.side);
+            if focuses {
+                core.focus_window(frontend_id, target.side);
+            }
             core.active_frontend = frontend_id;
         }
 
@@ -4569,8 +4571,7 @@ impl EditorState {
             // a press in a document does and as `C-x o` would, so the next
             // key reaches the child. The gesture is then handled as before.
             // The wheel and bare motion do not focus, as a wheel over a
-            // document does not (`docs/divergences.md` has the semantic
-            // routes, which focus on the wheel too).
+            // document does not; the semantic routes agree since #561.
             if matches!(ev.kind, MouseEventKind::Down(_)) {
                 self.core.borrow_mut().focus_window(frontend_id, win_id);
             }
