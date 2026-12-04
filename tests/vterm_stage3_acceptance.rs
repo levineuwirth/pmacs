@@ -1402,18 +1402,22 @@ use common::iso;
 
 /// The child every #561 terminal runs: sixty numbered lines of scrollback,
 /// then the PTY's size, read from its own terminal, kept in a file.
+#[cfg(feature = "crdt")]
 const F561_CHILD: &str = r#"i=1; while [ $i -le 60 ]; do printf 'line-%s\n' $i; i=$((i+1)); done; while :; do stty size > "$F561_SIZE.tmp" && mv "$F561_SIZE.tmp" "$F561_SIZE"; sleep 0.05; done"#;
 
 /// The size every #561 terminal opens at, and keeps until a view controls it.
+#[cfg(feature = "crdt")]
 const F561_OPEN: (u32, u32) = (20, 40);
 
 /// The size the session declares for a terminal in its document window.
+#[cfg(feature = "crdt")]
 const F561_DOCUMENT_VIEW: pmacs_protocol::CellSize = pmacs_protocol::CellSize::new(16, 60);
 
 /// The three scenes, each one command run through `M-x` from the document:
 /// a terminal in the document with focus in a notes panel; a terminal in the
 /// panel with focus in the document; a notes panel with focus in the
 /// document. Focus is moved by `window.focus-next` (`C-x o`) and checked.
+#[cfg(feature = "crdt")]
 fn f561_init_lua(size_file: &std::path::Path) -> String {
     format!(
         r#"pmacs.lsp.config = {{}}
@@ -1464,6 +1468,7 @@ pmacs.command.define {{
 
 /// One #561 scene: the daemon, the session, and what the session has been
 /// told so far.
+#[cfg(feature = "crdt")]
 struct F561 {
     session: common::wire::WireSession,
     size_file: std::path::PathBuf,
@@ -1479,6 +1484,7 @@ struct F561 {
     _holder: tempfile::TempDir,
 }
 
+#[cfg(feature = "crdt")]
 impl F561 {
     /// Spawn the daemon, attach a semantic session, declare its geometry,
     /// and run `command` from its document window.
@@ -1733,6 +1739,7 @@ impl F561 {
     }
 }
 
+#[cfg(feature = "crdt")]
 fn f561_last_line(text: &str) -> Option<u32> {
     text.split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
         .filter_map(|word| word.strip_prefix("line-"))
@@ -1743,6 +1750,7 @@ fn f561_last_line(text: &str) -> Option<u32> {
 /// A wheel step over the document terminal scrolls it and leaves focus in the
 /// notes panel, so the next key lands there; a press then focuses the
 /// terminal.
+#[cfg(feature = "crdt")]
 #[test]
 fn f561_a_wheel_over_the_document_terminal_scrolls_it_and_keeps_focus_in_the_panel() {
     let mut scene = F561::document_terminal_scene();
@@ -1790,6 +1798,7 @@ fn f561_a_wheel_over_the_document_terminal_scrolls_it_and_keeps_focus_in_the_pan
 
 /// A wheel step over a terminal panel scrolls it and leaves focus in the
 /// document; a press then focuses the panel.
+#[cfg(feature = "crdt")]
 #[test]
 fn f561_a_wheel_over_a_terminal_panel_scrolls_it_and_keeps_focus_in_the_document() {
     let mut scene = F561::terminal_panel_scene();
@@ -1824,6 +1833,7 @@ fn f561_a_wheel_over_a_terminal_panel_scrolls_it_and_keeps_focus_in_the_document
 /// tick, and nothing resizes it to the window's declared size. A press then
 /// takes the controller, and the PTY takes the window's size, which shows the
 /// child's reading sees a resize.
+#[cfg(feature = "crdt")]
 #[test]
 fn f561_a_document_terminal_scrolled_while_unfocused_keeps_its_pty_size() {
     let mut scene = F561::document_terminal_scene();
@@ -1859,6 +1869,7 @@ fn f561_a_document_terminal_scrolled_while_unfocused_keeps_its_pty_size() {
 
 /// A terminal panel, scrolled while focus is in the document, keeps the size
 /// its PTY had; a press then gives it the panel's content size.
+#[cfg(feature = "crdt")]
 #[test]
 fn f561_a_terminal_panel_scrolled_while_unfocused_keeps_its_pty_size() {
     let mut scene = F561::terminal_panel_scene();
@@ -1900,6 +1911,7 @@ fn f561_a_terminal_panel_scrolled_while_unfocused_keeps_its_pty_size() {
 /// A release over the document terminal with no press before it, as
 /// `pmacs-gpu` sends when a press that began elsewhere ends there, leaves
 /// focus where it was.
+#[cfg(feature = "crdt")]
 #[test]
 fn f561_a_release_over_the_document_terminal_with_no_press_keeps_focus_in_the_panel() {
     let mut scene = F561::document_terminal_scene();
@@ -1920,6 +1932,7 @@ fn f561_a_release_over_the_document_terminal_with_no_press_keeps_focus_in_the_pa
 
 /// Control: a document panel's wheel and press are as before #561. The wheel
 /// scrolls it and leaves focus in the document; a press focuses it.
+#[cfg(feature = "crdt")]
 #[test]
 fn f561_control_a_document_panel_scrolls_without_focus_and_a_press_focuses_it() {
     let mut scene = F561::start("f561.document-panel");
