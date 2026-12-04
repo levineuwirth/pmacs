@@ -13,8 +13,10 @@
 //! repository's own `src/editor.rs` against rust-analyzer, cold (the
 //! first request after the handshake) and warm.
 
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
 use pmacs::editor::EditorState;
 use pmacs::lua_bindings::StateDir;
+use pmacs::protocol::FrontendId;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -421,6 +423,390 @@ fn e7_3_no_server_is_said_only_where_one_is_expected() {
     save(&s);
     assert_eq!(status(&s), format!("saved {}", txt.display()));
     assert_eq!(std::fs::read_to_string(&txt).unwrap(), "more notes\n");
+}
+
+// ---------------------------------------------------------------------------
+// #558: only a server that says it formats is asked
+// ---------------------------------------------------------------------------
+
+/// The fake's message log at `sink`: every message it read, in order.
+fn messages(sink: &Path) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(sink)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
+}
+
+/// How many `textDocument/formatting` requests the fake has read.
+fn formatting_requests(sink: &Path) -> usize {
+    messages(sink)
+        .iter()
+        .filter(|m| m["method"] == "textDocument/formatting")
+        .count()
+}
+
+/// Whether the fake has read the client's answer to its request `id`
+/// (9400 the formatting registration, 9401 its unregistration). The
+/// client registers in the same call that answers, so once the answer
+/// is in the log the registration is in the client.
+fn client_answered(sink: &Path, id: u64) -> bool {
+    messages(sink)
+        .iter()
+        .any(|m| m["method"] == "" && m["id"] == id)
+}
+
+/// Tick until `cond` holds or `secs` pass; whether it held.
+fn tick_until(s: &mut EditorState, secs: u64, mut cond: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    loop {
+        tick(s);
+        if cond() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Tick for `ms`, so whatever the drain reports after a save lands.
+fn settle(s: &mut EditorState, ms: u64) {
+    let deadline = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < deadline {
+        tick(s);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// basedpyright's shape: no `documentFormattingProvider`, and
+/// `-32601 MethodNotFound` to a formatting request it is sent anyway.
+const NO_FORMATTER: [(&str, &str); 2] = [
+    ("PMACS_FAKE_LSP_NO_FORMAT_PROVIDER", "1"),
+    ("PMACS_FAKE_LSP_FORMAT_ERROR_CODE", "-32601"),
+];
+
+/// A server that does not format, format-on-save on: the save sends it
+/// no formatting request, writes the file as typed, says only "saved",
+/// and adds nothing to `*errors*`.
+#[test]
+fn f558_a_server_that_does_not_format_is_not_asked_on_save() {
+    let dir = temp_dir("f558-save");
+    let sink = dir.join("messages.jsonl");
+    let sink_s = sink.display().to_string();
+    let mut env = NO_FORMATTER.to_vec();
+    env.push(("PMACS_FAKE_LSP_MESSAGE_SINK", &sink_s));
+    let mut s = fake_editor(&dir, "", &env);
+    assert!(
+        tick_until(&mut s, 10, || messages(&sink)
+            .iter()
+            .any(|m| m["method"] == "textDocument/didOpen")),
+        "positive control: the fake logs what it reads"
+    );
+    exec(&s, "pmacs.config.set('lsp.format-on-save', true)");
+    exec(&s, "pmacs.window.buffer():insert(0, '// touched\\n')");
+    let errors_before = errors_text(&s);
+    save(&s);
+    settle(&mut s, 300);
+    assert_eq!(
+        formatting_requests(&sink),
+        0,
+        "no formatting request was sent; status {:?}, *errors* {:?}",
+        status(&s),
+        errors_text(&s)
+    );
+    assert_eq!(
+        errors_text(&s),
+        errors_before,
+        "nothing was added to *errors*"
+    );
+    assert_eq!(
+        disk(&dir),
+        format!("// touched\n{BODY}"),
+        "written as typed"
+    );
+    assert_eq!(status(&s), format!("saved {}", saved_path(&dir)));
+}
+
+/// The same server, `lsp.format-buffer` by hand: the status names the
+/// server and says it cannot format, and nothing is sent.
+#[test]
+fn f558_format_buffer_names_a_server_that_cannot_format_and_sends_nothing() {
+    let dir = temp_dir("f558-cmd");
+    let sink = dir.join("messages.jsonl");
+    let sink_s = sink.display().to_string();
+    let mut env = NO_FORMATTER.to_vec();
+    env.push(("PMACS_FAKE_LSP_MESSAGE_SINK", &sink_s));
+    let mut s = fake_editor(&dir, "", &env);
+    let errors_before = errors_text(&s);
+    exec(&s, "pmacs.command.invoke('lsp.format-buffer')");
+    settle(&mut s, 300);
+    assert_eq!(
+        status(&s),
+        "LSP: default-rust cannot format this buffer (it offers no formatting)",
+        "*errors* {:?}",
+        errors_text(&s)
+    );
+    assert_eq!(formatting_requests(&sink), 0, "nothing was sent");
+    assert_eq!(errors_text(&s), errors_before, "and nothing reported");
+    assert_eq!(buffer_text(&s), BODY, "the buffer is untouched");
+}
+
+/// A server that advertises the provider formats on save as before,
+/// asked once.
+#[test]
+fn f558_a_server_that_formats_is_asked_once_and_formats() {
+    let dir = temp_dir("f558-static");
+    let sink = dir.join("messages.jsonl");
+    let sink_s = sink.display().to_string();
+    let s = fake_editor(&dir, "", &[("PMACS_FAKE_LSP_MESSAGE_SINK", &sink_s)]);
+    exec(&s, "pmacs.config.set('lsp.format-on-save', true)");
+    save(&s);
+    assert_eq!(formatting_requests(&sink), 1, "asked once");
+    assert_eq!(disk(&dir), FORMATTED);
+    assert_eq!(
+        status(&s),
+        format!("saved {} --- formatted (2 edits)", saved_path(&dir))
+    );
+}
+
+/// A server with no static provider that registers formatting after
+/// `initialize`: the next save formats; once it unregisters, the save
+/// after that asks nothing and writes the buffer as it is.
+#[test]
+fn f558_a_registration_after_initialize_formats_until_it_is_withdrawn() {
+    let dir = temp_dir("f558-reg");
+    let sink = dir.join("messages.jsonl");
+    let sink_s = sink.display().to_string();
+    let mut s = fake_editor(
+        &dir,
+        "",
+        &[
+            ("PMACS_FAKE_LSP_NO_FORMAT_PROVIDER", "1"),
+            ("PMACS_FAKE_LSP_FORMAT_REGISTER", "rust"),
+            ("PMACS_FAKE_LSP_MESSAGE_SINK", &sink_s),
+        ],
+    );
+    assert!(
+        tick_until(&mut s, 10, || client_answered(&sink, 9400)),
+        "the client answered the registration"
+    );
+    exec(&s, "pmacs.config.set('lsp.format-on-save', true)");
+    save(&s);
+    assert_eq!(
+        formatting_requests(&sink),
+        1,
+        "the registered server is asked"
+    );
+    assert_eq!(disk(&dir), FORMATTED, "and its edits are saved");
+
+    let marked = format!("{FORMATTED}// PMACS-UNREGISTER-FORMAT\n");
+    // Yanked at the end by `C-y`, a command, so the edit reaches the
+    // server as typing does; the lookup sends the pending `didChange`.
+    exec(
+        &s,
+        "pmacs.editor.clipboard_set('// PMACS-UNREGISTER-FORMAT\\n'); \
+         local b = pmacs.window.buffer(); pmacs.editor.goto_byte(b:len())",
+    );
+    s.dispatch_key(
+        FrontendId::LOCAL,
+        KeyEvent {
+            code: KeyCode::Char('y'),
+            modifiers: KeyModifiers::CONTROL,
+            kind: KeyEventKind::Press,
+            state: KeyEventState::NONE,
+        },
+    );
+    assert_eq!(
+        buffer_text(&s),
+        marked,
+        "premise: the marker is yanked at the end"
+    );
+    exec(&s, "pmacs.lsp.attachment_for_request()");
+    assert!(
+        tick_until(&mut s, 10, || client_answered(&sink, 9401)),
+        "the client answered the unregistration: {:?}",
+        messages(&sink)
+            .iter()
+            .map(|m| format!("{} {}", m["method"], m["id"]))
+            .collect::<Vec<_>>()
+    );
+    let errors_before = errors_text(&s);
+    save(&s);
+    settle(&mut s, 300);
+    assert_eq!(
+        formatting_requests(&sink),
+        1,
+        "a withdrawn registration is not asked; status {:?}",
+        status(&s)
+    );
+    assert_eq!(disk(&dir), marked, "written as it stands");
+    assert_eq!(errors_text(&s), errors_before);
+}
+
+/// A registration whose `documentSelector` names another language does
+/// not make the server a formatter of this buffer.
+#[test]
+fn f558_a_registration_for_another_language_is_not_this_buffers() {
+    let dir = temp_dir("f558-sel");
+    let sink = dir.join("messages.jsonl");
+    let sink_s = sink.display().to_string();
+    let mut env = NO_FORMATTER.to_vec();
+    env.push(("PMACS_FAKE_LSP_FORMAT_REGISTER", "python"));
+    env.push(("PMACS_FAKE_LSP_MESSAGE_SINK", &sink_s));
+    let mut s = fake_editor(&dir, "", &env);
+    assert!(
+        tick_until(&mut s, 10, || client_answered(&sink, 9400)),
+        "the client answered the registration"
+    );
+    exec(&s, "pmacs.config.set('lsp.format-on-save', true)");
+    let errors_before = errors_text(&s);
+    save(&s);
+    settle(&mut s, 300);
+    assert_eq!(
+        formatting_requests(&sink),
+        0,
+        "a python registration is not asked for a rust buffer; *errors* {:?}",
+        errors_text(&s)
+    );
+    assert_eq!(disk(&dir), BODY);
+    assert_eq!(errors_text(&s), errors_before);
+}
+
+/// A server that advertises formatting and still answers `-32601` is
+/// reported as before: the client error names the method and code, and
+/// format-on-save says the save is unformatted. Both lines, once each.
+#[test]
+fn f558_an_advertised_formatter_answering_method_not_found_is_reported() {
+    let dir = temp_dir("f558-32601");
+    let sink = dir.join("messages.jsonl");
+    let sink_s = sink.display().to_string();
+    let mut s = fake_editor(
+        &dir,
+        "",
+        &[
+            ("PMACS_FAKE_LSP_FORMAT_ERROR_CODE", "-32601"),
+            ("PMACS_FAKE_LSP_MESSAGE_SINK", &sink_s),
+        ],
+    );
+    exec(&s, "pmacs.config.set('lsp.format-on-save', true)");
+    save(&s);
+    settle(&mut s, 300);
+    assert_eq!(
+        formatting_requests(&sink),
+        1,
+        "the advertised formatter is asked"
+    );
+    assert_eq!(disk(&dir), BODY, "saved unformatted");
+    let errors = errors_text(&s);
+    let client = "LSP: default-rust refused textDocument/formatting as a client error, \
+                  -32601 MethodNotFound";
+    assert_eq!(errors.matches(client).count(), 1, "*errors* {errors:?}");
+    assert_eq!(
+        errors
+            .matches("format-on-save: unformatted: formatting failed")
+            .count(),
+        1,
+        "*errors* {errors:?}"
+    );
+    assert!(
+        status(&s).starts_with(&format!(
+            "saved {} --- unformatted: formatting failed",
+            saved_path(&dir)
+        )),
+        "status: {:?}",
+        status(&s)
+    );
+}
+
+/// A real server through pmacs's default config, `file` holding
+/// `text`: format-on-save formats it, said, with nothing in `*errors*`.
+/// `setup` runs after the command is set and before the file opens.
+fn real_server_formats_on_save(command: &str, language: &str, name: &str, text: &str, setup: &str) {
+    if !on_path(command) {
+        support::skip_or_fail(command, "PMACS_REQUIRE_LSP");
+        return;
+    }
+    let dir = temp_dir(&format!("f558-{language}"));
+    let file = dir.join(name);
+    std::fs::write(&file, text).unwrap();
+    let s = EditorState::new_with_roots(&iso::roots());
+    s.lua_host.lua().remove_app_data::<StateDir>();
+    s.lua_host.lua().set_app_data(StateDir(dir.clone()));
+    exec(
+        &s,
+        &format!(
+            "{setup}
+             pmacs.buffer.find_or_open({:?})",
+            file.display().to_string()
+        ),
+    );
+    let mut s = s;
+    let up = format!(
+        "(function() for _,r in ipairs(pmacs.lsp.list()) do \
+           if r.language_id=='{language}' and r.state \
+              and r.state.kind=='initialized' then return true end \
+         end return false end)()"
+    );
+    assert!(pump_lua_flag(&mut s, &up, 30), "{command} initialized");
+    // A server may say it formats only by a registration after
+    // `initialized` (yaml-language-server 1.15.0, CI's pin).
+    assert!(
+        pump_lua_flag(&mut s, "pmacs.lsp._formats_for_tests() == true", 30),
+        "{command} says it formats; it says {:?}",
+        eval::<String>(&s, "return tostring(pmacs.lsp._formats_for_tests())")
+    );
+    exec(&s, "pmacs.config.set('lsp.format-on-save', true)");
+    exec(
+        &s,
+        "pmacs.config.set('lsp.format-on-save.timeout-ms', 20000)",
+    );
+    save(&s);
+    let on_disk = std::fs::read_to_string(&file).unwrap();
+    assert_ne!(on_disk, text, "formatted; status {:?}", status(&s));
+    assert!(
+        status(&s).contains(" --- formatted ("),
+        "status: {:?}, *errors* {:?}",
+        status(&s),
+        errors_text(&s)
+    );
+    assert!(
+        !errors_text(&s).contains("format"),
+        "*errors* {:?}",
+        errors_text(&s)
+    );
+}
+
+/// `vscode-json-language-server` answers formatting while it advertises
+/// `documentFormattingProvider: false`, unless the client passes
+/// `provideFormatter`; the default JSON config passes it, so JSON still
+/// formats under #558's rule.
+#[test]
+fn f558_the_default_json_server_still_formats() {
+    real_server_formats_on_save(
+        "vscode-json-language-server",
+        "json",
+        "a.json",
+        "{\"a\":1,\n  \"b\":   [1,2]}\n",
+        "",
+    );
+}
+
+/// `yaml-language-server` advertises formatting statically only to a
+/// client that declares no dynamic registration for it; the client
+/// declares none, so YAML still formats under #558's rule.
+#[test]
+fn f558_the_default_yaml_server_still_formats() {
+    real_server_formats_on_save(
+        "yaml-language-server",
+        "yaml",
+        "a.yaml",
+        "a:   1\nb:\n    - x\n",
+        "local c = pmacs.lsp.config.yaml
+         c.settings.yaml.schemaStore = { enable = false }
+         c.settings.yaml.kubernetesCRDStore = { enable = false }",
+    );
 }
 
 // ---------------------------------------------------------------------------

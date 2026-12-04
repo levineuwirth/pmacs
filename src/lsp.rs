@@ -4673,6 +4673,15 @@ fn default_capabilities() -> Value {
             },
             "definition": { "dynamicRegistration": false, "linkSupport": true },
             "formatting": { "dynamicRegistration": false },
+            // #558: pmacs sends no `textDocument/rangeFormatting`; this
+            // declaration is read by servers deciding how to offer
+            // whole-document formatting. `yaml-language-server` 1.15.0
+            // (CI's pin) never advertises formatting statically and
+            // registers it only for a client declaring this, with
+            // `yaml.format.enable` set; 1.24.0 reads `formatting` above
+            // instead and advertises it. The nine default servers,
+            // probed with this declaration, advertise as without it.
+            "rangeFormatting": { "dynamicRegistration": true },
             // T M4.5: client-side rename. `prepareSupport: true` —
             // the rename flow does a `textDocument/prepareRename`
             // round-trip first *when the server advertises

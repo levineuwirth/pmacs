@@ -276,9 +276,14 @@ pmacs.lsp.config.zig = pmacs.lsp.config.zig or {
 -- config push → invalid-JSON diagnostic → shutdown. The older unscoped
 -- package is stale and the current `@zed-industries` payload has a broken
 -- JSON launcher; neither is the recommended provider.
+-- `provideFormatter` (#558): without it the server answers
+-- `textDocument/formatting` but advertises `documentFormattingProvider:
+-- false`, offering its formatter only by a registration this client
+-- does not declare, and pmacs asks only a server that says it formats.
 pmacs.lsp.config.json = pmacs.lsp.config.json or {
   command = "vscode-json-language-server",
   args = { "--stdio" },
+  init_options = { provideFormatter = true },
   settings = {
     json = { validate = { enable = true } },
     http = {},
@@ -304,7 +309,10 @@ pmacs.lsp.config.yaml = pmacs.lsp.config.yaml or {
   command = "yaml-language-server",
   args = { "--stdio" },
   settings = {
-    yaml = {},
+    -- #558: `format.enable` is what `yaml-language-server` 1.15.0
+    -- needs to register its formatter (see `formatting_registrations`);
+    -- 1.24.0 formats with or without it.
+    yaml = { format = { enable = true } },
     http = {},
     ["[yaml]"] = {},
     editor = {},
@@ -3197,6 +3205,94 @@ local function unregister_file_watchers(sid, unregs)
   end
 end
 
+-- #558: a server is asked to format only if it says it formats, in its
+-- `initialize` answer (`documentFormattingProvider`) or by a later
+-- `client/registerCapability` for `textDocument/formatting`. The client
+-- declares `formatting.dynamicRegistration = false` (src/lsp.rs), so a
+-- server that follows the spec does not register; one that does anyway
+-- is believed. The declaration stays false on purpose: Red Hat's
+-- `yaml-language-server` 1.24.0 advertises formatting statically only
+-- to a client that cannot register it. Its 1.15.0 (CI's pin) never
+-- advertises it, and registers it only for a client declaring
+-- `rangeFormatting.dynamicRegistration` (src/lsp.rs declares it) with
+-- `yaml.format.enable` set, which the default YAML config sets below.
+--
+-- formatting_registrations[tostring(sid)][registration id] = the
+-- registration's `documentSelector`, or false for none. A generation's
+-- registrations end with it: the table is cleared at `initialized` and
+-- at `crashed`.
+local formatting_registrations = {}
+
+local function register_formatting(sid, registrations)
+  for _, reg in ipairs(registrations or {}) do
+    if reg.method == "textDocument/formatting" then
+      local skey = tostring(sid)
+      formatting_registrations[skey] = formatting_registrations[skey] or {}
+      local sel = reg.registerOptions and reg.registerOptions.documentSelector
+      formatting_registrations[skey][tostring(reg.id)] = sel or false
+    end
+  end
+end
+
+local function unregister_formatting(sid, unregs)
+  local byid = formatting_registrations[tostring(sid)]
+  if not byid then return end
+  for _, u in ipairs(unregs or {}) do
+    if u.method == "textDocument/formatting" then
+      byid[tostring(u.id)] = nil
+    end
+  end
+end
+
+-- Whether a registration's `documentSelector` takes the attachment's
+-- document: a filter's `language` against the buffer's language, its
+-- `scheme` against `file`, its `pattern` (a glob string) against the
+-- buffer's path. A pattern in another shape is taken as matching: the
+-- server said it formats something, and asking costs one answer.
+local function selector_admits(sel, rec)
+  if type(sel) ~= "table" then return true end
+  for _, f in ipairs(sel) do
+    if type(f) == "string" then
+      if f == rec.language then return true end
+    elseif type(f) == "table" then
+      local ok = (f.language == nil or f.language == rec.language)
+        and (f.scheme == nil or f.scheme == "file")
+      if ok and type(f.pattern) == "string" then
+        local got, path = pcall(function() return rec.buffer:path() end)
+        ok = got and type(path) == "string" and glob_matcher(f.pattern)(path)
+      end
+      if ok then return true end
+    end
+  end
+  return false
+end
+
+-- Whether the server behind `rec` formats `rec`'s document: true or
+-- false, or nil while it has not answered `initialize`, when what it
+-- offers is not known and a request takes the path it always took (the
+-- manager refuses it, "not ready for requests", and that is said).
+local function server_formats(rec)
+  local ok, caps = pcall(pmacs.lsp.capabilities, rec.server)
+  if not ok or type(caps) ~= "table" then return nil end
+  local p = caps.documentFormattingProvider
+  if p ~= nil and p ~= false then return true end
+  for _, sel in pairs(formatting_registrations[tostring(rec.server)] or {}) do
+    if selector_admits(sel, rec) then return true end
+  end
+  return false
+end
+
+-- A server's label as `pmacs.lsp.list()` gives it (`default-python`).
+local function server_label(sid)
+  local ok, rows = pcall(pmacs.lsp.list)
+  if ok and rows then
+    for _, info in ipairs(rows) do
+      if tostring(info.id) == tostring(sid) then return info.label or tostring(sid) end
+    end
+  end
+  return tostring(sid)
+end
+
 -- T M4.5 — server→client request pump.
 --
 -- Some server→client *requests* are surfaced by the manager as a
@@ -3572,11 +3668,15 @@ local function handle_server_requests()
           pcall(pmacs.lsp.send_response, sid, ev.request_id, nil)
           pcall(register_file_watchers, sid,
             ev.params and ev.params.registrations)
+          pcall(register_formatting, sid,
+            ev.params and ev.params.registrations)
         elseif ev.kind == "request"
             and ev.method == "client/unregisterCapability" then
           pcall(pmacs.lsp.send_response, sid, ev.request_id, nil)
           -- LSP spells the field "unregisterations".
           pcall(unregister_file_watchers, sid,
+            ev.params and ev.params.unregisterations)
+          pcall(unregister_formatting, sid,
             ev.params and ev.params.unregisterations)
         elseif ev.kind == "notification" then
           dispatch_notification(sid, ev)
@@ -3589,6 +3689,7 @@ local function handle_server_requests()
           reopen_attachments(sid)
         elseif ev.kind == "crashed" then
           user_restarts[tostring(sid)] = nil
+          formatting_registrations[tostring(sid)] = nil
           -- E5.3: a crash was consumed silently here; it is reported
           -- through `pmacs.error`, marks the modeline `LSP:!` for every
           -- buffer attached to the server, and lists in `*lsp*`.
@@ -3596,6 +3697,10 @@ local function handle_server_requests()
         elseif ev.kind == "initialized" then
           clear_dead_server(sid)
           user_restarts[tostring(sid)] = nil
+          -- #558: a new generation registers formatting afresh, after
+          -- this event (the event is queued with the `initialize`
+          -- answer, before the server has read `initialized`).
+          formatting_registrations[tostring(sid)] = nil
           -- Buffers attach before the server finishes initializing, so
           -- the pulls in `attach_buffer` are no-ops for the FIRST file
           -- (their `server_is_initialized` guard is false). This is the
@@ -4076,6 +4181,13 @@ function pmacs.lsp.format_buffer()
     pmacs.editor.set_status(no_server_status())
     return
   end
+  -- #558: a server that does not say it formats is not asked.
+  if server_formats(rec) == false then
+    pmacs.editor.set_status(string.format(
+      "LSP: %s cannot format this buffer (it offers no formatting)",
+      server_label(rec.server)))
+    return
+  end
   pmacs.formatting.clear(rec.server, rec.uri)
   -- E10v.6 (#535): the answer belongs to this buffer, shown or not when it
   -- lands; a buffer killed meanwhile (the same file opened again is
@@ -4112,6 +4224,9 @@ end
 ---   "applied", n   the server's edits were applied to the buffer
 ---   "clean"        the server answered with no edits
 ---   "no-server"    no live attachment for the buffer
+---   "unsupported", label
+---                  the buffer's server does not say it formats
+---                  (#558), so nothing was sent; `label` names it
 ---   "timeout"      no answer within `timeout_ms`; nothing applied, and
 ---                  the request is cancelled so a late answer is never
 ---                  applied either
@@ -4121,9 +4236,19 @@ end
 --- flushed (`attachment_for_request`), so the server formats the text
 --- the buffer holds. The wait pumps the supervisor and the server's
 --- frames and nothing else; see `LspManager::wait_for_formatting`.
+-- For tests (#558): whether the server of the buffer a save would
+-- format says it formats it: true, false, or nil while it initializes
+-- (no attachment: nil). A registration arrives after `initialized`.
+function pmacs.lsp._formats_for_tests()
+  local rec = pmacs.lsp.attachment_for_request()
+  if not rec then return nil end
+  return server_formats(rec)
+end
+
 function pmacs.lsp.format_buffer_sync(timeout_ms)
   local rec = pmacs.lsp.attachment_for_request()
   if not rec then return "no-server" end
+  if server_formats(rec) == false then return "unsupported", server_label(rec.server) end
   pmacs.formatting.clear(rec.server, rec.uri)
   local ok, job = pcall(pmacs.lsp._request_formatting_raw, rec.server, rec.uri, 4, true)
   if not ok then

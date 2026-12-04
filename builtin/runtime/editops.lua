@@ -967,6 +967,14 @@ pmacs.hook.add("buffer.before-save", function()
       format_on_save_notice = string.format("formatted (%d edit%s)", detail, detail == 1 and "" or "s")
     elseif outcome == "clean" then
       format_on_save_notice = nil
+    elseif outcome == "unsupported" then
+      -- #558: the buffer's server does not format (basedpyright, the
+      -- default Python server). Nothing was sent, and the save says
+      -- nothing, as for a buffer no server serves: this is the
+      -- buffer's state on every save and not a failure, and a notice
+      -- each time would stand in for "saved" and say nothing new.
+      -- `lsp.format-buffer` (`C-c f`) names the server and says it.
+      format_on_save_notice = nil
     elseif outcome == "timeout" then
       format_on_save_notice = string.format(
         "unformatted: the language server did not answer within %d ms", timeout)
