@@ -7657,8 +7657,8 @@ impl App {
             PointerSurface::PanelCell(coord) => {
                 // A held left button makes this a `Drag(Left)`, not a
                 // `Move`. That distinction is the whole of panel
-                // selection: `Move` never focuses or claims, while
-                // every non-`Move` gesture activates the panel first,
+                // selection: `Move` never claims or extends anything,
+                // while a `Drag` extends the gesture its press began,
                 // so reporting a drag as a hover makes a selection
                 // drag silently do nothing.
                 let kind = state.panel_motion_kind();
@@ -15446,8 +15446,8 @@ impl State {
 
     /// The gesture kind a panel motion carries: a held left button makes it a
     /// drag, and that distinction is the whole of panel selection — `Move`
-    /// never focuses or claims, while every non-`Move` gesture activates the
-    /// panel first.
+    /// never claims or extends anything, while a `Drag` extends the gesture
+    /// its press began.
     fn panel_motion_kind(&self) -> ProtocolMouseKind {
         if self.panel.pointer_held {
             ProtocolMouseKind::Drag(ProtocolMouseButton::Left)
