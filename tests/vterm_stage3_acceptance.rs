@@ -1388,3 +1388,558 @@ fn gpu_terminal_input_reaches_the_child_and_returns_in_a_frame() {
 // with `#[path]` — this file already pulls in `common`, and loading one
 // source file as two modules is `clippy::duplicate_mod`.
 use common::iso;
+
+// ---------------------------------------------------------------------------
+// #561: the wheel never focuses, on any route
+// ---------------------------------------------------------------------------
+//
+// A real daemon and a semantic session that speaks the wire as `pmacs-gpu`
+// does: its cell geometry, a terminal declaration for each buffer its window is
+// sent, and pointer gestures in the terminal and the mapped panel families.
+// Focus is read from the panel's own frame (`PanelFrame::focused`) and from
+// where the next key lands, a terminal's scroll from its frame, and a PTY's
+// size from the child itself, which writes `stty size` to a file every 50 ms.
+
+/// The child every #561 terminal runs: sixty numbered lines of scrollback,
+/// then the PTY's size, read from its own terminal, kept in a file.
+const F561_CHILD: &str = r#"i=1; while [ $i -le 60 ]; do printf 'line-%s\n' $i; i=$((i+1)); done; while :; do stty size > "$F561_SIZE.tmp" && mv "$F561_SIZE.tmp" "$F561_SIZE"; sleep 0.05; done"#;
+
+/// The size every #561 terminal opens at, and keeps until a view controls it.
+const F561_OPEN: (u32, u32) = (20, 40);
+
+/// The size the session declares for a terminal in its document window.
+const F561_DOCUMENT_VIEW: pmacs_protocol::CellSize = pmacs_protocol::CellSize::new(16, 60);
+
+/// The three scenes, each one command run through `M-x` from the document:
+/// a terminal in the document with focus in a notes panel; a terminal in the
+/// panel with focus in the document; a notes panel with focus in the
+/// document. Focus is moved by `window.focus-next` (`C-x o`) and checked.
+fn f561_init_lua(size_file: &std::path::Path) -> String {
+    format!(
+        r#"pmacs.lsp.config = {{}}
+local SIZE = {size:?}
+local CHILD = {child:?}
+local function terminal(display)
+  return pmacs.terminal.open {{
+    command = "/bin/sh", args = {{ "-c", CHILD }}, env = {{ F561_SIZE = SIZE }},
+    rows = {rows}, cols = {cols}, display = display,
+  }}
+end
+local function notes_panel()
+  local notes = pmacs.buffer.create("f561-notes")
+  local lines = {{ "notes" }}
+  for i = 1, 40 do lines[#lines + 1] = "note-" .. i end
+  notes:insert(0, table.concat(lines, "\n") .. "\n")
+  pmacs.window.display(notes, {{ side = "bottom", height = 8 }})
+end
+local function focus(panel)
+  for _ = 1, 4 do
+    if (pmacs.window.params().side ~= nil) == panel then return end
+    pmacs.window.focus_next()
+  end
+  error("f561: focus did not reach the wanted window")
+end
+pmacs.command.define {{
+  name = "f561.document-terminal",
+  description = "A terminal in the document window, focus in a notes panel.",
+  fn = function() terminal("current"); notes_panel(); focus(true) end,
+}}
+pmacs.command.define {{
+  name = "f561.terminal-panel",
+  description = "A terminal in the bottom panel, focus in the document.",
+  fn = function() terminal("panel"); focus(false) end,
+}}
+pmacs.command.define {{
+  name = "f561.document-panel",
+  description = "A notes panel, focus in the document.",
+  fn = function() notes_panel(); focus(false) end,
+}}
+"#,
+        size = size_file.display().to_string(),
+        child = F561_CHILD,
+        rows = F561_OPEN.0,
+        cols = F561_OPEN.1,
+    )
+}
+
+/// One #561 scene: the daemon, the session, and what the session has been
+/// told so far.
+struct F561 {
+    session: common::wire::WireSession,
+    size_file: std::path::PathBuf,
+    /// The latest panel frame and its mapping generation.
+    panel: Option<(pmacs_protocol::PanelFrame, u64)>,
+    /// The latest frame of the document window's terminal.
+    terminal: Option<TerminalFrame>,
+    /// Every buffer the daemon sent a snapshot of after the scene began.
+    snapshots: Vec<pmacs_protocol::BufferId>,
+    // Last, so the session's socket goes before the daemon does, and the
+    // size file's directory after the child that writes it.
+    _daemon: common::daemon::TestDaemon,
+    _holder: tempfile::TempDir,
+}
+
+impl F561 {
+    /// Spawn the daemon, attach a semantic session, declare its geometry,
+    /// and run `command` from its document window.
+    fn start(command: &str) -> Self {
+        // The size file's directory is chosen before the daemon, whose
+        // init.lua names it.
+        let holder = tempfile::TempDir::new().expect("tempdir for the size file");
+        let size_file = holder.path().join("f561-size");
+        let daemon = common::daemon::TestDaemon::spawn_with_env_and_init(
+            &[
+                ("PMACS_INSTANCE_SEMANTIC_RENDER", "1"),
+                ("PMACS_INSTANCE_MULTI_FRONTEND", "1"),
+            ],
+            &f561_init_lua(&size_file),
+        );
+        let mut session = common::wire::WireSession::semantic(
+            &daemon,
+            pmacs_protocol::PROTOCOL_VERSION,
+            None,
+            None,
+        );
+        let (buffer, _) = session.where_am_i();
+        session.declare_viewport(buffer);
+        let fid = session.fid;
+        pmacs_protocol::write_message(
+            &mut session.stream,
+            &pmacs_protocol::FrontendEvent::FrontendCellGeometry {
+                frontend_id: fid,
+                geometry_epoch: 1,
+                total: pmacs_protocol::CellSize::new(30, 90),
+            },
+        )
+        .expect("declare the frame geometry");
+        session.run_command(command);
+        Self {
+            session,
+            size_file,
+            panel: None,
+            terminal: None,
+            snapshots: Vec::new(),
+            _daemon: daemon,
+            _holder: holder,
+        }
+    }
+
+    fn send(&mut self, event: &pmacs_protocol::FrontendEvent) {
+        pmacs_protocol::write_message(&mut self.session.stream, event).expect("send an event");
+    }
+
+    /// Take one message into the scene's state, answering a snapshot as
+    /// `pmacs-gpu` does with a terminal declaration for it, which the daemon
+    /// keeps only when the buffer is a terminal its window shows.
+    fn absorb(&mut self, message: InstanceMessage) {
+        match message {
+            InstanceMessage::PanelFrame(pmacs_protocol::PanelFramePayload::PresentMapped {
+                frame,
+                mapping_generation,
+            }) => self.panel = Some((frame, mapping_generation)),
+            InstanceMessage::PanelFrame(pmacs_protocol::PanelFramePayload::Absent) => {
+                self.panel = None;
+            }
+            InstanceMessage::TerminalFrame(frame) => self.terminal = Some(frame),
+            InstanceMessage::BufferSnapshot { buffer_id, .. }
+                if !self.snapshots.contains(&buffer_id) =>
+            {
+                self.snapshots.push(buffer_id);
+                let fid = self.session.fid;
+                self.send(&pmacs_protocol::FrontendEvent::TerminalResize {
+                    frontend_id: fid,
+                    buffer_id,
+                    size: F561_DOCUMENT_VIEW,
+                });
+            }
+            _ => {}
+        }
+    }
+
+    /// Read messages until `done` holds over the scene, for at most ten
+    /// seconds, naming `what` and the scene's state if it never does.
+    fn until(&mut self, what: &str, mut done: impl FnMut(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if done(self) {
+                return;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                !remaining.is_zero(),
+                "timed out waiting for {what}; {}",
+                self.describe()
+            );
+            match self
+                .session
+                .rx
+                .recv_timeout(remaining.min(Duration::from_millis(50)))
+            {
+                Ok(message) => self.absorb(message),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    panic!("the daemon closed the session waiting for {what}")
+                }
+            }
+        }
+    }
+
+    /// Read messages for `period`, so the dispatcher ticks past an event.
+    fn settle(&mut self, period: Duration) {
+        let deadline = Instant::now() + period;
+        while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+            if let Ok(message) = self.session.rx.recv_timeout(remaining) {
+                self.absorb(message);
+            }
+        }
+    }
+
+    /// Whether the panel's first row is the notes buffer's first line,
+    /// `notes`, behind the gutter.
+    fn panel_at_notes_top(&self) -> bool {
+        self.panel_text()
+            .lines()
+            .next()
+            .is_some_and(|row| row.split_whitespace().any(|word| word == "notes"))
+    }
+
+    fn panel_frame(&self) -> &pmacs_protocol::PanelFrame {
+        &self.panel.as_ref().expect("a panel frame").0
+    }
+
+    fn panel_focused(&self) -> Option<bool> {
+        self.panel.as_ref().map(|(frame, _)| frame.focused)
+    }
+
+    fn panel_text(&self) -> String {
+        self.panel
+            .as_ref()
+            .map(|(frame, _)| {
+                frame
+                    .cells
+                    .chunks(frame.size.cols as usize)
+                    .map(|row| {
+                        row.iter()
+                            .map(|cell| match &cell.glyph {
+                                Glyph::Char(ch) => ch.to_string(),
+                                Glyph::Cluster(bytes) => {
+                                    String::from_utf8_lossy(bytes).into_owned()
+                                }
+                                Glyph::Continuation => String::new(),
+                            })
+                            .collect::<String>()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_default()
+    }
+
+    /// The highest `line-N` the panel shows, which falls as it scrolls back.
+    fn panel_last_line(&self) -> Option<u32> {
+        f561_last_line(&self.panel_text())
+    }
+
+    fn terminal_scroll(&self) -> Option<u32> {
+        self.terminal.as_ref().map(|frame| frame.scroll_offset)
+    }
+
+    /// The PTY's size as the child last read it from its own terminal.
+    fn pty_size(&self) -> Option<(u32, u32)> {
+        let text = std::fs::read_to_string(&self.size_file).ok()?;
+        let mut fields = text.split_whitespace().map(str::parse::<u32>);
+        match (fields.next(), fields.next()) {
+            (Some(Ok(rows)), Some(Ok(cols))) => Some((rows, cols)),
+            _ => None,
+        }
+    }
+
+    fn describe(&self) -> String {
+        format!(
+            "panel focused {:?}, panel text {:?}, terminal scroll {:?}, PTY size {:?}, \
+             snapshots {:?}",
+            self.panel_focused(),
+            self.panel_text(),
+            self.terminal_scroll(),
+            self.pty_size(),
+            self.snapshots
+        )
+    }
+
+    /// The terminal buffer the document window shows.
+    fn document_terminal(&self) -> pmacs_protocol::BufferId {
+        self.terminal
+            .as_ref()
+            .expect("a document terminal frame")
+            .buffer_id
+    }
+
+    fn terminal_gesture(&mut self, kind: MouseKind) {
+        let fid = self.session.fid;
+        let buffer_id = self.document_terminal();
+        self.send(&pmacs_protocol::FrontendEvent::TerminalPointer {
+            frontend_id: fid,
+            buffer_id,
+            coord: pmacs_protocol::CellCoord::new(2, 2),
+            kind,
+            mods: Modifiers::NONE,
+        });
+    }
+
+    fn panel_gesture(&mut self, kind: MouseKind) {
+        let fid = self.session.fid;
+        let (frame, mapping_generation) = self.panel.clone().expect("a panel frame");
+        self.send(&pmacs_protocol::FrontendEvent::PanelPointerMapped {
+            frontend_id: fid,
+            geometry_epoch: frame.geometry_epoch,
+            panel_epoch: frame.panel_epoch,
+            buffer_id: frame.buffer_id,
+            coord: pmacs_protocol::CellCoord::new(1, 2),
+            kind,
+            mods: Modifiers::NONE,
+            mapping_generation,
+        });
+    }
+
+    fn press(&mut self, on: fn(&mut Self, MouseKind)) {
+        on(self, MouseKind::Down(MouseButton::Left));
+        on(self, MouseKind::Up(MouseButton::Left));
+    }
+
+    /// The scene `f561.document-terminal` builds, read back: the terminal's
+    /// frame in the document, at the bottom, and focus in the notes panel.
+    fn document_terminal_scene() -> Self {
+        let mut scene = Self::start("f561.document-terminal");
+        scene.until("the document terminal and the focused notes panel", |s| {
+            s.terminal.as_ref().is_some_and(|frame| {
+                frame_text(frame).contains("line-60") && frame.scroll_offset == 0
+            }) && s.panel_focused() == Some(true)
+                && s.panel_text().contains("note-1")
+                && s.pty_size() == Some(F561_OPEN)
+        });
+        scene
+    }
+
+    /// The scene `f561.terminal-panel` builds, read back: the terminal in
+    /// the panel, at the bottom, and focus in the document.
+    fn terminal_panel_scene() -> Self {
+        let mut scene = Self::start("f561.terminal-panel");
+        scene.until("the unfocused terminal panel", |s| {
+            s.panel_text().contains("line-60")
+                && s.panel_focused() == Some(false)
+                && s.pty_size() == Some(F561_OPEN)
+        });
+        scene
+    }
+}
+
+fn f561_last_line(text: &str) -> Option<u32> {
+    text.split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .filter_map(|word| word.strip_prefix("line-"))
+        .filter_map(|n| n.parse().ok())
+        .max()
+}
+
+/// A wheel step over the document terminal scrolls it and leaves focus in the
+/// notes panel, so the next key lands there; a press then focuses the
+/// terminal.
+#[test]
+fn f561_a_wheel_over_the_document_terminal_scrolls_it_and_keeps_focus_in_the_panel() {
+    let mut scene = F561::document_terminal_scene();
+
+    scene.terminal_gesture(MouseKind::ScrollUp);
+    scene.until("the document terminal to scroll back", |s| {
+        s.terminal_scroll().is_some_and(|offset| offset > 0) || s.panel_focused() == Some(false)
+    });
+    assert_eq!(
+        scene.panel_focused(),
+        Some(true),
+        "the wheel over the document terminal must leave focus in the notes panel; {}",
+        scene.describe()
+    );
+    assert!(
+        scene.terminal_scroll().is_some_and(|offset| offset > 0),
+        "the wheel scrolled the document terminal; {}",
+        scene.describe()
+    );
+
+    // The next key goes where it went before the wheel.
+    scene
+        .session
+        .key(pmacs_protocol::Key::Char('z'), Modifiers::NONE);
+    scene.until("the key to land", |s| {
+        s.panel_text().contains('z') || s.panel_focused() == Some(false)
+    });
+    assert!(
+        scene.panel_focused() == Some(true) && scene.panel_text().contains('z'),
+        "the key after the wheel must land in the notes panel; {}",
+        scene.describe()
+    );
+    assert!(
+        scene.terminal_scroll().is_some_and(|offset| offset > 0),
+        "the terminal stays scrolled back; {}",
+        scene.describe()
+    );
+
+    // A press focuses the terminal, so the rows above are not a dead route.
+    scene.press(F561::terminal_gesture);
+    scene.until("a press on the document terminal to focus it", |s| {
+        s.panel_focused() == Some(false)
+    });
+}
+
+/// A wheel step over a terminal panel scrolls it and leaves focus in the
+/// document; a press then focuses the panel.
+#[test]
+fn f561_a_wheel_over_a_terminal_panel_scrolls_it_and_keeps_focus_in_the_document() {
+    let mut scene = F561::terminal_panel_scene();
+    let before = scene
+        .panel_last_line()
+        .expect("the panel shows the child's lines");
+
+    scene.panel_gesture(MouseKind::ScrollUp);
+    scene.until("the terminal panel to scroll back", |s| {
+        s.panel_last_line().is_some_and(|last| last < before) || s.panel_focused() == Some(true)
+    });
+    assert_eq!(
+        scene.panel_focused(),
+        Some(false),
+        "the wheel over a terminal panel must leave focus in the document; {}",
+        scene.describe()
+    );
+    assert!(
+        scene.panel_last_line().is_some_and(|last| last < before),
+        "the wheel scrolled the terminal panel back from line-{before}; {}",
+        scene.describe()
+    );
+
+    scene.press(F561::panel_gesture);
+    scene.until("a press on the terminal panel to focus it", |s| {
+        s.panel_focused() == Some(true)
+    });
+}
+
+/// The document terminal, scrolled while focus is in the panel, keeps the size
+/// its PTY had: the wheel's claim on the controller is released at the next
+/// tick, and nothing resizes it to the window's declared size. A press then
+/// takes the controller, and the PTY takes the window's size, which shows the
+/// child's reading sees a resize.
+#[test]
+fn f561_a_document_terminal_scrolled_while_unfocused_keeps_its_pty_size() {
+    let mut scene = F561::document_terminal_scene();
+    assert_eq!(
+        scene.terminal.as_ref().map(|frame| frame.size),
+        Some(F561_DOCUMENT_VIEW),
+        "premise: the window's view is the declared size, not the PTY's"
+    );
+
+    scene.terminal_gesture(MouseKind::ScrollUp);
+    scene.until("the document terminal to scroll back", |s| {
+        s.terminal_scroll().is_some_and(|offset| offset > 0)
+    });
+    scene.settle(Duration::from_millis(800));
+    assert_eq!(
+        scene.pty_size(),
+        Some(F561_OPEN),
+        "the PTY scrolled while unfocused must keep its size; {}",
+        scene.describe()
+    );
+    assert!(
+        scene.terminal_scroll().is_some_and(|offset| offset > 0),
+        "the document terminal stays scrolled back; {}",
+        scene.describe()
+    );
+
+    scene.press(F561::terminal_gesture);
+    let view = (F561_DOCUMENT_VIEW.rows, F561_DOCUMENT_VIEW.cols);
+    scene.until("the PTY to take the focused window's size", |s| {
+        s.pty_size() == Some(view)
+    });
+}
+
+/// A terminal panel, scrolled while focus is in the document, keeps the size
+/// its PTY had; a press then gives it the panel's content size.
+#[test]
+fn f561_a_terminal_panel_scrolled_while_unfocused_keeps_its_pty_size() {
+    let mut scene = F561::terminal_panel_scene();
+    let content = {
+        let frame = scene.panel_frame();
+        (frame.size.rows - 1, frame.size.cols)
+    };
+    assert_ne!(
+        content, F561_OPEN,
+        "premise: the panel's content size is not the PTY's"
+    );
+    let before = scene
+        .panel_last_line()
+        .expect("the panel shows the child's lines");
+
+    scene.panel_gesture(MouseKind::ScrollUp);
+    scene.until("the terminal panel to scroll back", |s| {
+        s.panel_last_line().is_some_and(|last| last < before)
+    });
+    scene.settle(Duration::from_millis(800));
+    assert_eq!(
+        scene.pty_size(),
+        Some(F561_OPEN),
+        "the PTY scrolled while unfocused must keep its size; {}",
+        scene.describe()
+    );
+    assert!(
+        scene.panel_last_line().is_some_and(|last| last < before),
+        "the terminal panel stays scrolled back from line-{before}; {}",
+        scene.describe()
+    );
+
+    scene.press(F561::panel_gesture);
+    scene.until("the PTY to take the panel's content size", |s| {
+        s.pty_size() == Some(content)
+    });
+}
+
+/// A release over the document terminal with no press before it, as
+/// `pmacs-gpu` sends when a press that began elsewhere ends there, leaves
+/// focus where it was.
+#[test]
+fn f561_a_release_over_the_document_terminal_with_no_press_keeps_focus_in_the_panel() {
+    let mut scene = F561::document_terminal_scene();
+
+    scene.terminal_gesture(MouseKind::Up(MouseButton::Left));
+    scene
+        .session
+        .key(pmacs_protocol::Key::Char('z'), Modifiers::NONE);
+    scene.until("the key to land", |s| {
+        s.panel_text().contains('z') || s.panel_focused() == Some(false)
+    });
+    assert!(
+        scene.panel_focused() == Some(true) && scene.panel_text().contains('z'),
+        "a release with no press must leave focus in the notes panel; {}",
+        scene.describe()
+    );
+}
+
+/// Control: a document panel's wheel and press are as before #561. The wheel
+/// scrolls it and leaves focus in the document; a press focuses it.
+#[test]
+fn f561_control_a_document_panel_scrolls_without_focus_and_a_press_focuses_it() {
+    let mut scene = F561::start("f561.document-panel");
+    scene.until("the unfocused notes panel at its top", |s| {
+        s.panel_at_notes_top() && s.panel_focused() == Some(false)
+    });
+    let before = scene.panel_text();
+
+    scene.panel_gesture(MouseKind::ScrollDown);
+    scene.until("the notes panel to scroll", |s| {
+        s.panel_text() != before || s.panel_focused() == Some(true)
+    });
+    assert!(
+        scene.panel_focused() == Some(false) && !scene.panel_at_notes_top(),
+        "the wheel scrolled the notes panel and left focus in the document; {}",
+        scene.describe()
+    );
+
+    scene.press(F561::panel_gesture);
+    scene.until("a press on the notes panel to focus it", |s| {
+        s.panel_focused() == Some(true)
+    });
+}
