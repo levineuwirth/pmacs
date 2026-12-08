@@ -211,6 +211,10 @@ build_arm() {
         ubsan) export CARGO_TARGET_DIR="$work/target" ;;
         *) export CARGO_TARGET_DIR="$work/target-$arm" ;;
     esac
+    # The build directory with it (#570): a machine's `build.build-dir`
+    # survives CARGO_TARGET_DIR, and the build records read below under
+    # `$CARGO_TARGET_DIR/$host/fuzz/build` would be written there instead.
+    export CARGO_BUILD_BUILD_DIR="$CARGO_TARGET_DIR"
     unset RUSTFLAGS
     preload=
     export CC="$real_cc"
@@ -298,6 +302,7 @@ EOF
         # The worker, instrumented through std, in a target of its own
         # since its RUSTFLAGS differ.
         export CARGO_TARGET_DIR="$work/target-tsan-unit"
+        export CARGO_BUILD_BUILD_DIR="$CARGO_TARGET_DIR"
         RUSTC_BOOTSTRAP=1 RUSTFLAGS="-Zsanitizer=thread -Cforce-frame-pointers=yes" \
             cargo build -Zbuild-std --profile fuzz --target "$host" -p pmacs-parse-unit
     else

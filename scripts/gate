@@ -1011,6 +1011,19 @@ done
 fi
 
 export CARGO_TARGET_DIR="$TARGET"
+# THE BUILD DIRECTORY TOO (#570). Since cargo split its build directory
+# from the target directory, a machine's `build.build-dir` in
+# `$CARGO_HOME/config.toml` survives CARGO_TARGET_DIR: cargo puts
+# `deps/`, `build/` and `incremental/` there and uplifts only the final
+# binaries here, so a test binary runs from outside this target and
+# `sibling("pmacs-parse-unit")` finds no worker beside its `deps/`. The
+# environment beats the config file, as above, and every cargo a stage
+# starts inherits it: `cargo clippy` running cargo again through
+# `$CARGO`, a fixture's nested build, a language server's check. A
+# `--config` flag reaches only the command it is given to. A nested
+# build that names a target of its own names its build directory beside
+# it, or it builds here.
+export CARGO_BUILD_BUILD_DIR="$TARGET"
 export XDG_CONFIG_HOME="$AMBIENT" XDG_DATA_HOME="$AMBIENT" \
        XDG_STATE_HOME="$AMBIENT" XDG_CACHE_HOME="$AMBIENT" \
        PMACS_STATE_HOME="$AMBIENT"
