@@ -159,6 +159,10 @@ fn e7h_review1_pmacs_built_outside_its_root_compiles_no_aliasing_scanner_without
         // would otherwise wrap the C too, and can fail on its own
         .env("RUSTC_WRAPPER", "")
         .env_remove("CARGO_TARGET_DIR")
+        // its build directory with its target, or an inherited one (a
+        // gate's, a machine config's) shares this checkout's grammar
+        // build scripts and runs them again there without the flag (#570)
+        .env("CARGO_BUILD_BUILD_DIR", &target)
         .env_remove("HOST_CFLAGS")
         .env_remove("TARGET_CFLAGS")
         .env("CC_ENABLE_DEBUG_OUTPUT", "1")

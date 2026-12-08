@@ -320,14 +320,16 @@ fn open_with_captured_rust_analyzer(tag: &str) -> (EditorState, Capture) {
     // The default rust config with only the command replaced, so the
     // init options are the shipped ones; the check a save now runs
     // (E7c.1) builds under the project's own `target`, not the
-    // ambient `CARGO_TARGET_DIR` a gate or a shell exports.
+    // ambient `CARGO_TARGET_DIR` a gate or a shell exports, and its
+    // build directory with it, not an inherited one (#570).
+    let target = dir.join("target").display().to_string();
     exec(
         &s,
         &format!(
             "pmacs.lsp.config.rust.command = {:?}
-             pmacs.lsp.config.rust.env = {{ CARGO_TARGET_DIR = {:?} }}",
+             pmacs.lsp.config.rust.env = {{ CARGO_TARGET_DIR = {target:?}, \
+             CARGO_BUILD_BUILD_DIR = {target:?} }}",
             wrapper.display().to_string(),
-            dir.join("target").display().to_string()
         ),
     );
     exec(

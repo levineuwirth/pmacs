@@ -1444,6 +1444,10 @@ fn e7i_review1_the_aliasing_guard_reaches_the_worker_s_build() {
         // own
         .env("RUSTC_WRAPPER", "")
         .env_remove("CARGO_TARGET_DIR")
+        // its build directory with its target, or an inherited one (a
+        // gate's, a machine config's) keeps this check's units after the
+        // tempdir goes (#570)
+        .env("CARGO_BUILD_BUILD_DIR", dir.path().join("target"))
         // this test runs under the checkout's `[env]`; the build it starts
         // must not inherit it
         .env_remove("HOST_CFLAGS")
