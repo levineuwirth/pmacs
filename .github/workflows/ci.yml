@@ -61,8 +61,8 @@ concurrency:
 # A stable-toolchain bump invalidates Swatinem's key on every leg at
 # once, and a cold macOS debug build of this workspace plus the suite is
 # the plausible way a HEALTHY run exceeds its ceiling. The test job
-# therefore got 45 rather than 25 (60 since #409, below), while
-# everything else keeps 25
+# therefore got 45 rather than 25 (60 since #409 and 80 since #573,
+# below), while everything else keeps 25
 # against a sub-4-minute observed max, except `m6-perf-gates`, which
 # keeps its own tighter 15.
 #
@@ -107,10 +107,34 @@ concurrency:
 # progress, and `scripts/ci-apt-update` bounds `apt-get update`, #330's stall
 # and not this one.
 #
+# 80, NOT 60, FOR THE TWO TEST JOBS (#573, the owner's word of
+# 2026-12-08). The suite grew into the ceiling. `main`'s three runs that
+# ran the matrix from 2026-12-04 to 2026-12-08, read from the jobs
+# endpoint, whole job, in the order `Test (crdt)`, Ubuntu `luajit` and
+# `lua54`, macOS `luajit` and `lua54`, no crdt:
+#
+#   * `CI` 47336567853 at `20ded63`: 56:23, 48:28, 51:34, 50:00, 35:45,
+#     35:07;
+#   * `CI` 47425368188 at `aa1e20a`: 56:25, 50:57, 47:07, 46:58, 34:25,
+#     36:30;
+#   * `CI` 48079751182 at `29e7a39`: 59:23, 50:39, 51:27, 49:23, 32:17,
+#     38:00.
+#
+# The lavapipe step took 13 s at `29e7a39`, so `Test (crdt)` came within
+# 37 s of 60 on its build and tests alone. In PR #572's `CI` 48100500832
+# that step fetched at 80.2 kB/s for 4m43s and the job was cancelled at
+# 60:18 with no test failed; the rerun of that job finished green at
+# 57:18. 80 sits about 20 minutes over this reading's max, as 60 did over
+# #409's, and a hung leg now costs 20 minutes more. Not taken: caching the
+# lavapipe packages, since the fetch takes seconds on most runs and the
+# test step alone is within two minutes of 60. The suite runs serially
+# and grows; splitting it across jobs is the lasting answer, and a larger
+# change than this.
+#
 # This is also the gate that has to exist before the basedpyright-class
 # hang can ever be armed — see `PMACS_REQUIRE_PYRIGHT`, deliberately
-# never set, in the test job below. 60 still beats the 360-minute
-# default six times over.
+# never set, in the test job below. 80 still beats the 360-minute
+# default four times over.
 #
 # CACHES ARE WRITTEN BY `main` ALONE. Every `Swatinem/rust-cache` step
 # carries `save-if: ${{ github.ref == 'refs/heads/main' }}`, so a pull
@@ -366,13 +390,13 @@ jobs:
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    # 60, not 25: this is the only job whose observed max is minutes
+    # 80, not 25: this is the only job whose observed max is minutes
     # rather than seconds, the only one a cold cache can plausibly push
     # past a 25-minute ceiling on all four legs at once, and the one
     # whose macOS legs now carry the crdt corpus. See the note above
     # `jobs:` for the measurements, the cold-cache diagnosis and why it
-    # is not 45 (#409).
-    timeout-minutes: 60
+    # is neither 45 nor 60 (#409, #573).
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       # `crdt` is a default feature, so the four platform legs test the
@@ -689,11 +713,11 @@ jobs:
   # would cost minutes to change nothing. The tool-gated code in
   # src/process.rs needs no install on this runner and is armed below.
   #
-  # The ceiling is 60, the `test` matrix's, and the note above `jobs:` has
-  # the reading that raised both (#409). Like every ceiling here it is a
-  # reading of OBSERVED EXECUTION, not a constant, so re-measure before
-  # trusting it. When it rose from 35 to 45, read on 2026-10-21 from the
-  # jobs endpoint's start and completion times:
+  # The ceiling is 80, the `test` matrix's, and the note above `jobs:` has
+  # the readings that raised both (#409, #573). Like every ceiling here
+  # it is a reading of OBSERVED EXECUTION, not a constant, so re-measure
+  # before trusting it. When it rose from 35 to 45, read on 2026-10-21
+  # from the jobs endpoint's start and completion times:
   #
   #   * `main`, its last ten runs that ran the matrix (2026-10-09 to
   #     2026-10-21, `8b144da` to `828248f`): 29.4 to 34.5 min, the max
@@ -717,7 +741,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    timeout-minutes: 60
+    timeout-minutes: 80
     # In the job's `env`, for the arming report's sake, as in `test`.
     env:
       PMACS_REQUIRE_GPU: "1"
