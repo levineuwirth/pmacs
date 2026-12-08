@@ -317,7 +317,9 @@ fn lsp_rs_with_rust_analyzer(tag: &str) -> (EditorState, PathBuf, support::wire_
         exec(
             &s,
             &format!(
-                "pmacs.lsp.config.rust.env = {{ CARGO_TARGET_DIR = {:?} }}",
+                // its build directory with it, not an inherited one (#570)
+                "pmacs.lsp.config.rust.env = {{ CARGO_TARGET_DIR = {0:?}, \
+                 CARGO_BUILD_BUILD_DIR = {0:?} }}",
                 target_dir.to_string_lossy()
             ),
         );

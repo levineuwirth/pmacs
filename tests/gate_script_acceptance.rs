@@ -1170,6 +1170,204 @@ fn a_daemon_this_run_spawned_fails_it_whether_its_socket_was_named_or_pathed() {
     );
 }
 
+// --- The build directory follows the target (#570) ----------------------
+//
+// The shape of the row above: a real gate whose every `cargo` is a
+// stand-in on PATH, so no gate suite runs inside the gate suite.
+
+/// The `cargo` every stage of the build-directory row finds on PATH.
+///
+/// Each call appends its subcommand and the `CARGO_BUILD_BUILD_DIR` it
+/// inherited to `calls`. The first call also asks the real cargo, in the
+/// same environment, where it would build a crate of its own: `cargo
+/// metadata`'s `build_directory`, which is cargo's own reading of the
+/// machine's config and the environment together. Every call exits 0.
+const BUILD_DIR_STANDIN: &str = r#"#!/bin/sh
+set -eu
+probe=$PMACS_BUILD_DIR_PROBE
+printf '%s %s\n' "$1" "${CARGO_BUILD_BUILD_DIR-<unset>}" >> "$probe/calls"
+if [ ! -e "$probe/metadata.json" ]; then
+    "$PMACS_REAL_CARGO" metadata --format-version 1 --no-deps --offline \
+        --manifest-path "$probe/crate/Cargo.toml" \
+        > "$probe/metadata.json" 2> "$probe/metadata.err" || true
+fi
+exit 0
+"#;
+
+/// `cargo metadata`'s `build_directory` for the probe crate, read from
+/// the JSON it printed.
+fn build_directory(json: &str) -> Option<PathBuf> {
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    value.get("build_directory")?.as_str().map(PathBuf::from)
+}
+
+/// A path as the filesystem resolves it, so `/tmp` and a symlinked
+/// spelling of it (`/private/tmp` on macOS) compare equal; the path as
+/// given when it does not exist.
+fn resolved(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// A real git worktree carrying the real SIGINT helper, the cargo
+/// stand-in under `bin/`, a probe crate under `probe/crate`, and a
+/// `CARGO_HOME` under `cargo-home/` whose config sets
+/// `build-dir = <worktree>/machine-build-dir`, as on a host whose
+/// `$CARGO_HOME/config.toml` sets one.
+fn build_dir_probe_worktree() -> tempfile::TempDir {
+    let dir = tempfile::Builder::new()
+        .prefix("gb-")
+        .tempdir_in(short_root_base())
+        .expect("tempdir");
+    let mode = |p: &Path, m: u32| {
+        std::fs::set_permissions(p, std::os::unix::fs::PermissionsExt::from_mode(m))
+            .unwrap_or_else(|e| panic!("chmod {}: {e}", p.display()));
+    };
+    let scripts = dir.path().join("scripts");
+    std::fs::create_dir_all(&scripts).expect("scripts dir");
+    let helper = scripts.join("check-sigint-deliverable");
+    std::fs::copy(sigint_helper(), &helper).expect("copy the real SIGINT helper");
+    mode(&helper, 0o755);
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin dir");
+    std::fs::write(bin.join("cargo"), BUILD_DIR_STANDIN).expect("write the cargo stand-in");
+    mode(&bin.join("cargo"), 0o755);
+    let krate = dir.path().join("probe/crate");
+    std::fs::create_dir_all(krate.join("src")).expect("probe crate");
+    std::fs::write(
+        krate.join("Cargo.toml"),
+        "[package]\nname = \"probe\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+    )
+    .expect("probe manifest");
+    std::fs::write(krate.join("src/lib.rs"), "").expect("probe lib");
+    let cargo_home = dir.path().join("cargo-home");
+    std::fs::create_dir_all(&cargo_home).expect("cargo home");
+    let machine_dir = dir.path().join("machine-build-dir").display().to_string();
+    std::fs::write(
+        cargo_home.join("config.toml"),
+        format!("[build]\nbuild-dir = {machine_dir:?}\n"),
+    )
+    .expect("the machine's config");
+    let ok = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .status()
+        .expect("git init");
+    assert!(ok.success(), "the probe worktree must be a git worktree");
+    dir
+}
+
+/// Every cargo a stage starts builds in the gate's target, whatever
+/// `build.build-dir` the machine's `$CARGO_HOME/config.toml` sets (#570).
+///
+/// **The defect.** Since cargo split its build directory from the target
+/// directory, `CARGO_TARGET_DIR` moves only the target: a machine's
+/// `build-dir` still takes `deps/`, `build/` and `incremental/`, so the
+/// gate's test binaries ran from outside its target and the parse worker
+/// was not beside them. A `--config` flag on each stage would not reach
+/// the cargo `cargo clippy` starts again, nor a fixture's nested build;
+/// the environment does.
+///
+/// **Read twice, from a real child.** The stand-in records the variable
+/// each stage's cargo inherited, and the real cargo, asked from inside
+/// the first stage, says where it would build. The premise is checked
+/// first, outside the gate: with this `CARGO_HOME` and only
+/// `CARGO_TARGET_DIR` set, cargo builds in the config's directory, so the
+/// row cannot pass because the config was never read.
+#[test]
+fn every_stage_builds_in_the_gate_target_whatever_build_dir_the_machine_sets() {
+    let root = tempfile::Builder::new()
+        .prefix("g-")
+        .tempdir_in(short_root_base())
+        .expect("tempdir");
+    let wt = build_dir_probe_worktree();
+    let bin = wt.path().join("bin");
+    let probe = wt.path().join("probe");
+    let machine_dir = wt.path().join("machine-build-dir");
+    let cargo_home = wt.path().join("cargo-home");
+
+    let premise = Command::new(env!("CARGO"))
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--offline",
+        ])
+        .arg("--manifest-path")
+        .arg(probe.join("crate/Cargo.toml"))
+        .env("CARGO_HOME", &cargo_home)
+        .env("CARGO_TARGET_DIR", wt.path().join("elsewhere"))
+        .env_remove("CARGO_BUILD_BUILD_DIR")
+        .output()
+        .expect("cargo metadata, outside the gate");
+    let premise_json = String::from_utf8_lossy(&premise.stdout);
+    assert_eq!(
+        build_directory(&premise_json).map(|p| resolved(&p)),
+        Some(resolved(&machine_dir)),
+        "premise: with only CARGO_TARGET_DIR set, cargo builds in the machine \
+         config's build-dir; stdout:\n{premise_json}\nstderr:\n{}",
+        String::from_utf8_lossy(&premise.stderr)
+    );
+
+    let path = format!(
+        "{}:{}",
+        bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let out = Command::new(gate())
+        .current_dir(wt.path())
+        .env("PMACS_GATE_TARGET_ROOT", root.path())
+        .env("PMACS_GATE_ALLOW_ANCESTOR_MARKER", "1")
+        .env("PATH", path)
+        .env("CARGO_HOME", &cargo_home)
+        // The machine's config is the only build-dir: an enclosing gate's
+        // own value would otherwise reach the stand-in.
+        .env_remove("CARGO_BUILD_BUILD_DIR")
+        .env("PMACS_BUILD_DIR_PROBE", &probe)
+        .env("PMACS_REAL_CARGO", env!("CARGO"))
+        .output()
+        .expect("run scripts/gate");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let target = stdout
+        .lines()
+        .find_map(|l| {
+            l.split_once("gate: target dir")
+                .map(|(_, p)| PathBuf::from(p.trim()))
+        })
+        .unwrap_or_else(|| panic!("the gate must announce its target; stdout:\n{stdout}"));
+
+    let calls = std::fs::read_to_string(probe.join("calls")).unwrap_or_else(|e| {
+        panic!("the stages must have run the stand-in ({e}); stdout:\n{stdout}stderr:\n{stderr}")
+    });
+    let seen: Vec<(&str, &str)> = calls.lines().filter_map(|l| l.split_once(' ')).collect();
+    let stages: Vec<&str> = seen.iter().map(|(stage, _)| *stage).collect();
+    assert_eq!(
+        stages,
+        ["fmt", "clippy", "doc", "build", "test"],
+        "every cargo stage of the default plan ran the stand-in once; calls:\n{calls}"
+    );
+    for (stage, dir) in &seen {
+        assert_eq!(
+            resolved(Path::new(dir)),
+            resolved(&target),
+            "`cargo {stage}` must inherit CARGO_BUILD_BUILD_DIR equal to the gate's \
+             target, over the machine's build-dir {}; calls:\n{calls}",
+            machine_dir.display()
+        );
+    }
+
+    let json = std::fs::read_to_string(probe.join("metadata.json")).unwrap_or_default();
+    assert_eq!(
+        build_directory(&json).map(|p| resolved(&p)),
+        Some(resolved(&target)),
+        "cargo, asked from inside a stage, must build in the gate's target and not \
+         in the machine's build-dir {}; metadata:\n{json}\nstderr:\n{}",
+        machine_dir.display(),
+        std::fs::read_to_string(probe.join("metadata.err")).unwrap_or_default()
+    );
+}
+
 /// A project marker above the gate TMPDIR is REFUSED.
 ///
 /// **Placement under a managed root is necessary, not sufficient.** A

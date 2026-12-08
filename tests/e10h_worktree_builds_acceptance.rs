@@ -190,6 +190,9 @@ impl Checkout {
             .env("CARGO_TERM_COLOR", "never")
             .env_remove("CARGO_TARGET_DIR")
             .env_remove("CARGO_BUILD_TARGET_DIR")
+            // its build directory with its target, or an inherited one (a
+            // gate's, a machine config's) takes `deps/` elsewhere (#570)
+            .env("CARGO_BUILD_BUILD_DIR", &self.target)
             .env_remove("PMACS_GIT_HASH");
         if release {
             cmd.arg("--release");

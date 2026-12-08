@@ -239,12 +239,12 @@ fn e10a_2_a_failing_test_from_a_real_cargo_run_is_visited_by_next_error_and_by_r
     let dir = tempfile::tempdir().unwrap();
     write_crate(dir.path());
     let mut s = editor();
-    // The run's own target directory and no compiler wrapper: the test
-    // binary's environment names this build's.
+    // The run's own target and build directory and no compiler wrapper:
+    // the test binary's environment names this build's.
     compile_by_keys(
         &mut s,
         &dir.path().join("src/lib.rs"),
-        "CARGO_TARGET_DIR=target RUSTC_WRAPPER= cargo test --offline",
+        "CARGO_TARGET_DIR=target CARGO_BUILD_BUILD_DIR=target RUSTC_WRAPPER= cargo test --offline",
         300_000,
     );
     let output = compilation_text(&s);

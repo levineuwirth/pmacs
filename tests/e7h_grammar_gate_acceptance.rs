@@ -239,6 +239,10 @@ fn e7h_a_build_started_outside_the_checkout_refuses_without_the_flag() {
         // its own
         .env("RUSTC_WRAPPER", "")
         .env_remove("CARGO_TARGET_DIR")
+        // its build directory with its target, or an inherited one (a
+        // gate's, a machine config's) shares this checkout's grammar
+        // build scripts and runs them again there without the flag (#570)
+        .env("CARGO_BUILD_BUILD_DIR", &target)
         // this test runs under the checkout's `[env]`; the build it
         // starts must not inherit it
         .env_remove("HOST_CFLAGS")
