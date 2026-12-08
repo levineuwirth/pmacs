@@ -72,6 +72,63 @@ fn locate_shell(name: &str) -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
+/// The bash for a row whose child must read the REPL's C-d as end of
+/// input, which only a bash with readline does (#571). `PMACS_TEST_BASH`,
+/// if it names a file, is taken as it is; otherwise the first `bash` on
+/// `PATH` that [`has_readline`]. `Err` lists the bashes on `PATH` that
+/// lack it, in `PATH`'s order, and is empty when `PATH` holds none.
+fn locate_readline_bash() -> Result<PathBuf, Vec<PathBuf>> {
+    if let Some(p) = std::env::var_os("PMACS_TEST_BASH").map(PathBuf::from)
+        && p.is_file()
+    {
+        return Ok(p);
+    }
+    let mut without = Vec::new();
+    let mut seen = Vec::new();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    for dir in std::env::split_paths(&path).filter(|d| d.is_absolute()) {
+        let bash = dir.join("bash");
+        let executable = std::fs::metadata(&bash).is_ok_and(|m| {
+            use std::os::unix::fs::PermissionsExt;
+            m.is_file() && m.permissions().mode() & 0o111 != 0
+        });
+        if !executable {
+            continue;
+        }
+        // One binary reached by two `PATH` entries is asked once.
+        let real = std::fs::canonicalize(&bash).unwrap_or_else(|_| bash.clone());
+        if seen.contains(&real) {
+            continue;
+        }
+        seen.push(real);
+        if has_readline(&bash) {
+            return Ok(bash);
+        }
+        without.push(bash);
+    }
+    Err(without)
+}
+
+/// Whether `bash` was built with readline. Its option table holds `emacs`
+/// and `vi` only then (`builtins/set.def`, under `READLINE`), and `set -o`
+/// lists the table in a non-interactive shell too, so one `bash -c` that
+/// reads no startup file answers it, on Linux and on macOS's bash 3.2
+/// alike. A bash that will not run is taken to lack it.
+fn has_readline(bash: &Path) -> bool {
+    std::process::Command::new(bash)
+        .args(["--norc", "--noprofile", "-c", "set -o"])
+        .env_remove("BASH_ENV")
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|out| {
+            out.status.success()
+                && String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .any(|line| line.split_whitespace().next() == Some("emacs"))
+        })
+}
+
 // ---------------------------------------------------------------------------
 // Test harness
 // ---------------------------------------------------------------------------
@@ -247,14 +304,38 @@ fn m6_5_ret_submits_input_to_process() {
 /// what it means. Verified by spawning bash and observing the exit
 /// marker.
 ///
-/// Skipped if bash isn't available (Stage 5's multi-shell suite has
-/// fuller coverage). `PMACS_TEST_BASH` overrides the PATH lookup.
+/// So the row needs a bash with readline (#571): one without it leaves
+/// line editing to the kernel, which in raw mode passes the byte through
+/// as data, and it keeps running (the REPL's side is #575). It takes
+/// `PMACS_TEST_BASH` as it is, else the first `bash` on `PATH` that has
+/// readline ([`locate_readline_bash`]), and skips, or fails under
+/// `PMACS_REQUIRE_SHELLS`, naming readline when there is none.
 #[test]
 fn m6_5_ctrl_d_on_empty_prompt_closes_stdin() {
-    let Some(bash) = locate_shell("bash") else {
-        support::skip_or_fail_overridable("bash", "PMACS_REQUIRE_SHELLS", "PMACS_TEST_BASH");
-        return;
+    let bash = match locate_readline_bash() {
+        Ok(bash) => bash,
+        Err(without) if without.is_empty() => {
+            support::skip_or_fail_overridable("bash", "PMACS_REQUIRE_SHELLS", "PMACS_TEST_BASH");
+            return;
+        }
+        Err(without) => {
+            let without = without
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            eprintln!(
+                "no bash on PATH has readline (`set -o` lists no `emacs` in any of: {without})"
+            );
+            support::skip_or_fail_overridable(
+                "bash with readline",
+                "PMACS_REQUIRE_SHELLS",
+                "PMACS_TEST_BASH",
+            );
+            return;
+        }
     };
+    eprintln!("the bash this row runs: {}", bash.display());
     let setup = format!(
         r#"
             _G.h = pmacs.repl.spawn {{ argv = {{ "{bash}", "-i" }} }}
