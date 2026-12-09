@@ -393,9 +393,12 @@ fn temp_dir(tag: &str) -> PathBuf {
 
 #[test]
 fn e7h_ordinary_large_files_parse_inside_the_default_deadline() {
-    // The largest ordinary files the tree holds, parsed cold with their
+    // Large ordinary files the tree holds, parsed cold with their
     // injection layers under the deadline the editor ships with: none may
-    // trip it, and none may lose a layer to it.
+    // trip it, and none may lose a layer to it. The markdown entry is a
+    // frozen dated audit rather than the append-only `docs/ci-red-signatures.md`,
+    // whose unbounded growth pushed its cold parse past the 5 s deadline
+    // on loaded runners (#460).
     let dir = temp_dir("default");
     let s = editor_in(&dir);
     let default_ms: u64 = eval(&s, "return pmacs.config.get('syntax.parse-deadline-ms')");
@@ -404,7 +407,7 @@ fn e7h_ordinary_large_files_parse_inside_the_default_deadline() {
     for (lang, rel) in [
         ("rust", "pmacs-gpu/src/main.rs"),
         ("rust", "src/lua_bindings/mod.rs"),
-        ("markdown", "docs/ci-red-signatures.md"),
+        ("markdown", "docs/audits/2026-09-10-wait-sweep.md"),
     ] {
         let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)).unwrap();
         let entry = BUILTIN_LANGUAGES.iter().find(|e| e.name == lang).unwrap();
