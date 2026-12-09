@@ -19,8 +19,6 @@
 //! input path to the echo line.
 
 mod common;
-#[path = "support/mod.rs"]
-mod support;
 
 /// A command per chord, each saying which chord reached it, bound over
 /// the defaults (`C-_` and `C-?` are undo and redo there; a bound
@@ -69,7 +67,6 @@ fn e537_the_gpu_reads_a_shifted_character_chord_as_the_character() {
                  key:C-x quiet:500 key:S-^ quiet:700 place:caret";
     let Some(facts) = common::gpu_probe::run_script_probe(daemon.socket_path(), "e537", steps)
     else {
-        support::record_skip("the GPU probe did not run");
         return;
     };
     let fact = |key: &str| common::gpu_probe::fact(&facts, key).to_owned();

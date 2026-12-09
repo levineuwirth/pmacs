@@ -21,8 +21,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 mod common;
-#[path = "support/mod.rs"]
-mod support;
 
 use common::pty::{ScreenTui, spawn_pmacs_in_pty_tapped};
 
@@ -311,7 +309,6 @@ fn e10a_7_the_gpu_band_drops_the_error_at_the_next_key() {
                  key:C-f quiet:700 place:two";
     let Some(facts) = common::gpu_probe::run_script_probe(daemon.socket_path(), "e10a7", steps)
     else {
-        support::record_skip("the GPU probe did not run");
         return;
     };
     let fact = |key: &str| common::gpu_probe::fact(&facts, key).to_owned();
@@ -362,7 +359,6 @@ fn e10a_7_the_gpu_band_shows_an_error_raised_under_a_prompt_once_it_is_gone() {
     let Some(facts) =
         common::gpu_probe::run_script_probe(daemon.socket_path(), "e10a7prompt", steps)
     else {
-        support::record_skip("the GPU probe did not run");
         return;
     };
     let fact = |key: &str| common::gpu_probe::fact(&facts, key).to_owned();

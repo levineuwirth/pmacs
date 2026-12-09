@@ -399,6 +399,12 @@ tree-sitter-md = { path = "vendor/tree-sitter-md" }
 tree-sitter-python = { path = "vendor/tree-sitter-python" }
 tree-sitter-yaml = { path = "vendor/tree-sitter-yaml" }
 
+# Line tables, not full DWARF, in the dev profile: matches `[profile.release]`,
+# `[profile.bench]`, and CI's `CARGO_PROFILE_DEV_DEBUG=line-tables-only`
+# (#328), cutting dev target size by ~40% while keeping file:line backtraces.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 opt-level = 3
 lto = "thin"

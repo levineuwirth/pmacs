@@ -25,8 +25,6 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 mod common;
-#[path = "support/mod.rs"]
-mod support;
 
 fn fake_lsp_path() -> String {
     env!("CARGO_BIN_EXE_pmacs_fake_lsp").to_owned()
@@ -123,17 +121,14 @@ fn rename_daemon(tag: &str) -> (common::daemon::TestDaemon, PathBuf) {
     (daemon, b)
 }
 
-/// The probe's report, or `None` when it was skipped (said).
+/// The probe's report, or `None` when it was skipped (recorded in `PMACS_SKIP_LOG`).
+#[track_caller]
 fn probe(
     daemon: &common::daemon::TestDaemon,
     label: &str,
     steps: &str,
 ) -> Option<std::collections::HashMap<String, String>> {
-    let facts = common::gpu_probe::run_script_probe(daemon.socket_path(), label, steps);
-    if facts.is_none() {
-        support::record_skip("the GPU probe did not run");
-    }
-    facts
+    common::gpu_probe::run_script_probe(daemon.socket_path(), label, steps)
 }
 
 /// The premise every row stands on: the daemon converted `b.rs` while the
