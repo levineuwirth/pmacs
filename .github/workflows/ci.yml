@@ -684,6 +684,18 @@ jobs:
       # changes `cfg!(feature = "crdt")` expressions inside the
       # capability defaults, so the same tests exercise different values.
       - run: cargo test -p pmacs-protocol --all-targets --no-default-features --features "${{ matrix.crdt == '' && '' || 'crdt' }}"
+      # Neither `pmacs-syntax` nor `pmacs-parse-unit` is in the workspace
+      # default members, so their unit and worker-containment tests never
+      # executed in CI while `cargo build` only linked them on the no-crdt
+      # leg. Neither crate varies with `lua` or `crdt`; running them on
+      # the Linux no-crdt leg (whose build step above already linked their
+      # test targets at zero extra disk) and on one macOS leg exercises
+      # both platforms' containment paths (`RLIMIT_AS` + watch on Linux,
+      # reactive watch on macOS) without adding disk to the Linux crdt
+      # legs.
+      - name: Run syntax and parse-worker crate tests
+        if: matrix.crdt == '' || (runner.os == 'macOS' && matrix.lua == 'luajit')
+        run: cargo test -p pmacs-syntax -p pmacs-parse-unit --all-targets --no-fail-fast
 
   # crdt-test: the GPU-armed sweep of the whole corpus. `crdt` is a
   # default feature, so the platform legs above already compile every

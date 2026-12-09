@@ -3155,6 +3155,30 @@ fn the_no_crdt_leg_links_the_small_crates_test_targets() {
     );
 }
 
+/// Both `pmacs-syntax` and `pmacs-parse-unit` sit outside the workspace
+/// default members, so the root-only `cargo test` step never runs their
+/// unit or worker-containment suites. The `test` job runs them explicitly
+/// on the Linux no-crdt leg (where the small-crates build step above
+/// already linked them at zero extra disk) and on one macOS leg (so the
+/// reactive memory-watch path runs on macOS too).
+#[test]
+fn the_syntax_and_parse_unit_crates_run_on_linux_and_macos() {
+    let workflow =
+        std::fs::read_to_string(repo_root().join(".github/workflows/ci.yml")).expect("read ci.yml");
+    let body = ci_job(&workflow, "test");
+    let needle = "run: cargo test -p pmacs-syntax -p pmacs-parse-unit --all-targets --no-fail-fast";
+    let at = body
+        .find(needle)
+        .unwrap_or_else(|| panic!("`test` holds `{needle}`"));
+    let start = body[..at].rfind("\n      - ").expect("a step");
+    let end = body[at..].find("\n      - ").map_or(body.len(), |e| at + e);
+    let step = &body[start..end];
+    assert!(
+        step.contains("matrix.crdt == ''") && step.contains("runner.os == 'macOS'"),
+        "the step must run on both the Linux no-crdt leg and a macOS leg:{step}"
+    );
+}
+
 /// A stub `sudo` that runs its arguments, and an `apt-get` that records
 /// its arguments and then does what `behavior` says: `stall` (sleeps, as
 /// #330's legs did), `ok`, or `fail-once` (fails, then succeeds).
