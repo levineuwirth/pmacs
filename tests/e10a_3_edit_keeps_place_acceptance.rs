@@ -24,8 +24,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 mod common;
-#[path = "support/mod.rs"]
-mod support;
 
 use common::iso;
 
@@ -655,7 +653,6 @@ fn e10a_3_the_gpu_window_keeps_its_caret_and_its_view_across_a_rename() {
     );
     let Some(facts) = common::gpu_probe::run_script_probe(daemon.socket_path(), "e10a3", &steps)
     else {
-        support::record_skip("the GPU probe did not run");
         return;
     };
     let fact = |key: &str| common::gpu_probe::fact(&facts, key).to_owned();

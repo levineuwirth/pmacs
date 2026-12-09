@@ -3179,6 +3179,80 @@ fn the_syntax_and_parse_unit_crates_run_on_linux_and_macos() {
     );
 }
 
+/// Subprocess entry for `gpu_probe_records_skips_and_treats_empty_require_gpu_as_unset`:
+/// does nothing unless `PMACS_TEST_GPU_PROBE_CHILD` is set so the gate's
+/// `PMACS_REQUIRE_GPU=1` does not trip it directly.
+#[test]
+fn gpu_probe_skip_child_entry() {
+    if std::env::var_os("PMACS_TEST_GPU_PROBE_CHILD").is_none() {
+        return;
+    }
+    let status = Command::new("sh")
+        .args(["-c", "exit 3"])
+        .status()
+        .expect("exit 3");
+    let output = std::process::Output {
+        status,
+        stdout: Vec::new(),
+        stderr: b"no adapter\n".to_vec(),
+    };
+    let report = PathBuf::from("/nonexistent");
+    assert!(common::gpu_probe::probe_facts(&output, &report, "synthetic").is_none());
+}
+
+/// `common::gpu_probe::probe_facts` treats an empty `PMACS_REQUIRE_GPU=""`
+/// as unset (matching `tests/support/mod.rs`'s `armed`) and writes one
+/// skip record naming the caller to `PMACS_SKIP_LOG`; with
+/// `PMACS_REQUIRE_GPU=1` it panics instead and writes no skip record.
+#[test]
+fn gpu_probe_records_skips_and_treats_empty_require_gpu_as_unset() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let log = dir.path().join("skipped-rows.txt");
+    let out = Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", "gpu_probe_skip_child_entry", "--test-threads=1"])
+        .env("PMACS_TEST_GPU_PROBE_CHILD", "1")
+        .env("PMACS_REQUIRE_GPU", "")
+        .env("PMACS_SKIP_LOG", &log)
+        .output()
+        .expect("run child with empty PMACS_REQUIRE_GPU");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success()
+            && stdout.contains("running 1 test")
+            && stdout.contains("test gpu_probe_skip_child_entry ... ok"),
+        "empty PMACS_REQUIRE_GPU must count as unset; stdout:\n{stdout}\nstderr:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let recorded = std::fs::read_to_string(&log).unwrap_or_default();
+    let lines: Vec<&str> = recorded.lines().collect();
+    assert_eq!(lines.len(), 1, "one skip line recorded: {recorded:?}");
+    assert!(
+        lines[0].starts_with(
+            "gate_script_acceptance::gpu_probe_skip_child_entry \
+             (tests/gate_script_acceptance.rs:"
+        ) && lines[0].ends_with("): no wgpu adapter (synthetic) and PMACS_REQUIRE_GPU unset"),
+        "unexpected skip line: {:?}",
+        lines[0]
+    );
+
+    let armed_log = dir.path().join("armed-skipped-rows.txt");
+    let armed = Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", "gpu_probe_skip_child_entry", "--test-threads=1"])
+        .env("PMACS_TEST_GPU_PROBE_CHILD", "1")
+        .env("PMACS_REQUIRE_GPU", "1")
+        .env("PMACS_SKIP_LOG", &armed_log)
+        .output()
+        .expect("run child with PMACS_REQUIRE_GPU=1");
+    assert!(
+        !armed.status.success(),
+        "non-empty PMACS_REQUIRE_GPU=1 must panic on status 3"
+    );
+    assert!(
+        !armed_log.exists(),
+        "an armed panic must not write a skip record"
+    );
+}
+
 /// A stub `sudo` that runs its arguments, and an `apt-get` that records
 /// its arguments and then does what `behavior` says: `stall` (sleeps, as
 /// #330's legs did), `ok`, or `fail-once` (fails, then succeeds).

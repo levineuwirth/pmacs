@@ -167,7 +167,7 @@ fn run_probe_as(
     deadline_ms: u64,
     outside: Duration,
 ) -> Option<Probe> {
-    let required = std::env::var_os("PMACS_REQUIRE_GPU").is_some();
+    let required = std::env::var_os("PMACS_REQUIRE_GPU").is_some_and(|v| !v.is_empty());
     let binary = Path::new(env!("CARGO_BIN_EXE_pmacs"))
         .parent()
         .expect("test binary directory")

@@ -21,8 +21,6 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 mod common;
-#[path = "support/mod.rs"]
-mod support;
 
 use common::iso;
 
@@ -526,7 +524,6 @@ fn e10a_2_the_gpu_window_lands_on_the_panics_place() {
                  key:M-g key:n shows:ledger_tests.rs quiet:500 place:after";
     let Some(facts) = common::gpu_probe::run_script_probe(daemon.socket_path(), "e10a2", steps)
     else {
-        support::record_skip("the GPU probe did not run");
         return;
     };
     let fact = |key: &str| common::gpu_probe::fact(&facts, key).to_owned();

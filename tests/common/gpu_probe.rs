@@ -7,9 +7,50 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+/// Empty means unset, matching `tests/support/mod.rs`'s `armed`: GitHub
+/// Actions expressions such as `${{ runner.os == 'Linux' && '1' || '' }}`
+/// export an empty string on non-matching runners.
+fn gpu_required() -> bool {
+    std::env::var_os("PMACS_REQUIRE_GPU").is_some_and(|v| !v.is_empty())
+}
+
+/// Record a GPU-probe skip to `PMACS_SKIP_LOG`, in the same one-line format
+/// as `tests/support/mod.rs::record_skip`, without pulling `support/mod.rs`
+/// into `tests/common` (which would trip `clippy::duplicate_mod` in suites
+/// that include both `mod common;` and `#[path = "support/mod.rs"]`).
+#[track_caller]
+fn record_skip(why: &str) {
+    let Some(path) = std::env::var_os("PMACS_SKIP_LOG").filter(|v| !v.is_empty()) else {
+        return;
+    };
+    let caller = std::panic::Location::caller();
+    let row = std::thread::current()
+        .name()
+        .unwrap_or("<unnamed thread>")
+        .to_owned();
+    let line = format!(
+        "{}::{row} ({}:{}): {why}\n",
+        env!("CARGO_CRATE_NAME"),
+        caller.file(),
+        caller.line()
+    );
+    let written = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, line.as_bytes()));
+    if let Err(e) = written {
+        eprintln!(
+            "could not record this skip in {}: {e}",
+            Path::new(&path).display()
+        );
+    }
+}
+
 /// The `pmacs-gpu` binary beside this build's `pmacs`, or `None` when
 /// it is not built, which panics under `PMACS_REQUIRE_GPU` so the gate's
 /// GPU leg never passes vacuously.
+#[track_caller]
 pub fn gpu_probe_binary() -> Option<PathBuf> {
     let binary = Path::new(env!("CARGO_BIN_EXE_pmacs"))
         .parent()
@@ -19,10 +60,11 @@ pub fn gpu_probe_binary() -> Option<PathBuf> {
         return Some(binary);
     }
     assert!(
-        std::env::var_os("PMACS_REQUIRE_GPU").is_none(),
+        !gpu_required(),
         "PMACS_REQUIRE_GPU is set but {} is not built; build the workspace first",
         binary.display()
     );
+    record_skip("`pmacs-gpu` is not built beside this build's `pmacs` and PMACS_REQUIRE_GPU unset");
     eprintln!("skipping the GPU probe: {} is not built", binary.display());
     None
 }
@@ -31,6 +73,7 @@ pub fn gpu_probe_binary() -> Option<PathBuf> {
 /// when it had no wgpu adapter (status 3), which panics under
 /// `PMACS_REQUIRE_GPU`; any other failure panics with the probe's
 /// stderr and `context`.
+#[track_caller]
 pub fn probe_facts(
     output: &std::process::Output,
     report: &Path,
@@ -40,10 +83,13 @@ pub fn probe_facts(
         let stderr = String::from_utf8_lossy(&output.stderr);
         let no_adapter = output.status.code() == Some(3);
         assert!(
-            no_adapter && std::env::var_os("PMACS_REQUIRE_GPU").is_none(),
+            no_adapter && !gpu_required(),
             "headless GPU probe failed (status {:?}, {context}):\n{stderr}",
             output.status.code()
         );
+        record_skip(&format!(
+            "no wgpu adapter ({context}) and PMACS_REQUIRE_GPU unset"
+        ));
         eprintln!("skipping the GPU probe: no wgpu adapter available");
         return None;
     }
@@ -78,6 +124,7 @@ const SCRIPT_OUTSIDE: std::time::Duration = std::time::Duration::from_mins(2);
 /// read where a window is after a jump, a rename or a closed panel
 /// (`place:<label>`); `tests/e10t_gpu_window_settles.rs` carries the
 /// form this follows.
+#[track_caller]
 pub fn run_script_probe(
     socket: &Path,
     label: &str,

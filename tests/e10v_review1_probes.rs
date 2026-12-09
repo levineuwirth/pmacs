@@ -18,8 +18,6 @@ use pmacs::protocol::FrontendId;
 use serde_json::{Value, json};
 
 mod common;
-#[path = "support/mod.rs"]
-mod support;
 
 use common::iso;
 
@@ -938,7 +936,6 @@ fn r1_p10_gpu_a_rename_through_the_daemon_is_one_undo_and_its_place() {
     );
     let Some(facts) = common::gpu_probe::run_script_probe(daemon.socket_path(), "r1p10", &steps)
     else {
-        support::record_skip("the GPU probe did not run");
         return;
     };
     let fact = |key: &str| common::gpu_probe::fact(&facts, key).to_owned();
@@ -983,7 +980,6 @@ fn r1_p11_gpu_a_format_through_the_daemon_is_one_undo() {
                  place:formatted key:C-x key:u quiet:800 place:undone key:C-x key:C-s quiet:800";
     let Some(facts) = common::gpu_probe::run_script_probe(daemon.socket_path(), "r1p11", steps)
     else {
-        support::record_skip("the GPU probe did not run");
         return;
     };
     let disk = std::fs::read_to_string(&a).unwrap();
@@ -1009,7 +1005,6 @@ fn r1_p12_gpu_redo_through_the_daemon_puts_the_rename_back_whole() {
                  key:C-x key:C-s quiet:800";
     let Some(facts) = common::gpu_probe::run_script_probe(daemon.socket_path(), "r1p12", steps)
     else {
-        support::record_skip("the GPU probe did not run");
         return;
     };
     let disk = std::fs::read_to_string(&a).unwrap();
@@ -1032,7 +1027,6 @@ fn r1_p13_gpu_lsp_restart_through_the_daemon() {
                  place:after";
     let Some(facts) = common::gpu_probe::run_script_probe(daemon.socket_path(), "r1p13", steps)
     else {
-        support::record_skip("the GPU probe did not run");
         return;
     };
     let pids = lines(&d.join("pids.txt"));
