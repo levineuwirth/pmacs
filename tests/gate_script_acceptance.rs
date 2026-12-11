@@ -3372,3 +3372,198 @@ fn no_workflow_runs_an_unbounded_apt_get_update() {
         assert!(update < install, "`{job}`: the update before the install");
     }
 }
+
+/// The files `tests/suite.rs` loads as its modules, in its order: each
+/// `#[path = "FILE.rs"]` with the `mod FILE;` under it. A path with a
+/// directory in it is a helper, not a test file.
+fn suite_modules() -> Vec<String> {
+    let suite = std::fs::read_to_string(repo_root().join("tests/suite.rs")).expect("read suite.rs");
+    let lines: Vec<&str> = suite.lines().collect();
+    let mut found = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        let Some(file) = line
+            .strip_prefix("#[path = \"")
+            .and_then(|rest| rest.strip_suffix(".rs\"]"))
+        else {
+            continue;
+        };
+        if file.contains('/') {
+            continue;
+        }
+        assert_eq!(
+            lines.get(at + 1).copied(),
+            Some(format!("mod {file};").as_str()),
+            "tests/suite.rs: `{line}` is followed by its own `mod {file};`"
+        );
+        found.push(file.to_owned());
+    }
+    found
+}
+
+/// The `[[test]]` targets `Cargo.toml` declares, each as its name and the
+/// file under `tests/` its path names.
+fn declared_test_targets() -> Vec<(String, String)> {
+    let manifest =
+        std::fs::read_to_string(repo_root().join("Cargo.toml")).expect("read Cargo.toml");
+    let quoted = |line: &str, key: &str| -> Option<String> {
+        let value = line.strip_prefix(key)?.trim_start().strip_prefix('=')?;
+        Some(value.trim().trim_matches('"').to_owned())
+    };
+    let mut found = Vec::new();
+    let mut lines = manifest.lines();
+    while let Some(line) = lines.next() {
+        if line != "[[test]]" {
+            continue;
+        }
+        let (mut name, mut path) = (None, None);
+        for field in lines.by_ref().take_while(|l| !l.trim().is_empty()) {
+            name = name.or_else(|| quoted(field, "name"));
+            path = path.or_else(|| quoted(field, "path"));
+        }
+        let name = name.expect("a `[[test]]` states its name");
+        let path = path.unwrap_or_else(|| panic!("`[[test]]` {name} states its path"));
+        let file = path
+            .strip_prefix("tests/")
+            .and_then(|p| p.strip_suffix(".rs"))
+            .unwrap_or_else(|| panic!("`[[test]]` {name}: `{path}` is a file of tests/"))
+            .to_owned();
+        found.push((name, file));
+    }
+    found
+}
+
+/// Since the fold, integration tests are declared and not discovered
+/// (`autotests = false`): a file of `tests/` runs because `tests/suite.rs`
+/// names it as a module or because `Cargo.toml` names it as a `[[test]]`.
+/// A file in neither list is compiled by nothing and its rows stop running
+/// with no red anywhere; a file in both runs twice. So every `tests/*.rs`
+/// is in exactly one, a target of its own carries its file's name (a
+/// `--test FILE` selector depends on it), and both lists name only files
+/// that exist.
+#[test]
+fn every_test_file_is_a_suite_module_or_a_declared_target_and_never_both() {
+    let manifest =
+        std::fs::read_to_string(repo_root().join("Cargo.toml")).expect("read Cargo.toml");
+    assert!(
+        manifest.lines().any(|l| l == "autotests = false"),
+        "Cargo.toml no longer sets `autotests = false`: every file of tests/ \
+         would be built as a target of its own beside `suite`"
+    );
+    let mut files: Vec<String> = std::fs::read_dir(repo_root().join("tests"))
+        .expect("list tests/")
+        .filter_map(|entry| {
+            let name = entry.expect("a directory entry").file_name();
+            Some(name.to_str()?.strip_suffix(".rs")?.to_owned())
+        })
+        .filter(|file| file != "suite")
+        .collect();
+    files.sort();
+    assert!(
+        files.len() > 200,
+        "tests/ was listed: {} files",
+        files.len()
+    );
+
+    let modules = suite_modules();
+    let mut sorted = modules.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(
+        modules, sorted,
+        "tests/suite.rs lists each file once, in order"
+    );
+
+    let targets = declared_test_targets();
+    assert_eq!(
+        targets.first(),
+        Some(&("suite".to_owned(), "suite".to_owned())),
+        "the first `[[test]]` is `suite`"
+    );
+    let alone: Vec<String> = targets[1..]
+        .iter()
+        .map(|(name, file)| {
+            assert_eq!(name, file, "a target of its own is named for its file");
+            file.clone()
+        })
+        .collect();
+
+    let mut problems = Vec::new();
+    for file in &files {
+        match (modules.contains(file), alone.contains(file)) {
+            (true, false) | (false, true) => {}
+            (false, false) => problems.push(format!(
+                "tests/{file}.rs is in neither list, so nothing runs it: add \
+                 `#[path = \"{file}.rs\"] mod {file};` to tests/suite.rs, or a \
+                 `[[test]]` with its reason to Cargo.toml if it needs its own process"
+            )),
+            (true, true) => problems.push(format!(
+                "tests/{file}.rs is a module of tests/suite.rs and a `[[test]]` \
+                 of its own, so its rows run twice"
+            )),
+        }
+    }
+    for listed in modules.iter().chain(&alone) {
+        if !files.contains(listed) {
+            problems.push(format!("tests/{listed}.rs is listed and does not exist"));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// A `--test FILE` in a script or a workflow selects a target, and a file
+/// folded into `suite` is not one: cargo answers "no test target named",
+/// in a perf job or a budget run and nowhere in the sweep. So every file
+/// of `tests/` that a script, a workflow, the CI registry or the
+/// keybindings reference selects that way is a `[[test]]` of its own.
+#[test]
+fn a_test_file_selected_by_name_is_a_target_of_its_own() {
+    let modules = suite_modules();
+    let mut sources = Vec::new();
+    for dir in ["scripts", ".github/workflows"] {
+        for entry in std::fs::read_dir(repo_root().join(dir)).expect("list the directory") {
+            let path = entry.expect("a directory entry").path();
+            if path.is_file() {
+                sources.push(path);
+            }
+        }
+    }
+    assert!(sources.len() > 10, "scripts and workflows were listed");
+    // And the two documents that give such a command to be run as written:
+    // the registry's selector cells, and the keybindings reference's own
+    // regeneration line.
+    for doc in ["docs/ci-red-signatures.md", "docs/keybindings.md"] {
+        sources.push(repo_root().join(doc));
+    }
+    let mut selected = 0;
+    let mut problems = Vec::new();
+    for path in &sources {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        for (at, line) in text.lines().enumerate() {
+            let mut rest = line;
+            while let Some(found) = rest.find("--test ") {
+                rest = &rest[found + "--test ".len()..];
+                let name: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                    .collect();
+                if modules.contains(&name) {
+                    problems.push(format!(
+                        "{}:{}: `--test {name}` selects a file folded into `suite`",
+                        path.display(),
+                        at + 1
+                    ));
+                } else if repo_root()
+                    .join("tests")
+                    .join(format!("{name}.rs"))
+                    .is_file()
+                {
+                    selected += 1;
+                }
+            }
+        }
+    }
+    assert!(selected > 0, "the selectors were found");
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
