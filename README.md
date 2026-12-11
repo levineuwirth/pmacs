@@ -29,6 +29,11 @@ Buffers are CRDT-backed (`loro`; the `crdt` feature is on by default), so
 several frontends --- TUI and GPU, local and remote --- edit the same
 buffers at once, with live cursor and selection presence.
 
+A third frontend, `pmacs-gpui`, built on GPUI, is in development and **not
+on `main` yet**. This is its command palette, from a development build:
+
+![The GPUI frontend's command palette, filtered to the compile commands, over a Rust file](docs/images/gpui-palette.png)
+
 ## Status
 
 **v2.0.0 --- stable core, active development.** Since this release every
