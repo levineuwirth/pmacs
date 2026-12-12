@@ -21794,6 +21794,359 @@ One gate, in `pmacs-e10o` at `nice -n 19` with six build jobs and the runbook's 
 
 So, after #571's checkpoint: `main` is `6433023`, green. PR #576 is open at `6c8b1b2`, red on one macOS leg on #259's wait and #521's, not rerun. No registry row's count moves here; the two occurrences are on their issues.
 
+### PR #582: `main` green at `5ec60a0`, `f670b78`, `6adc348`, `4984ea0`, `e8f71fe` and `98a0497`; PR #582 red at `6f4e4ac` on `Test (crdt)`, and at `a02e073` on one macOS leg at both attempts, #583's and #584's first occurrences
+
+Recorded 2026-12-12 on `universum`, for PR #582 (`e10/test-fold`). Each run below was read from the run's jobs by conclusion, and each test leg from its own log (fetched with escape sequences and stripped), every `running` line paired with its own result line. Each run id and gate log was searched for in this file first, and none was here. `main`'s six pushes since #571's checkpoint were owed; PR #577's, #578's, #580's and #581's own runs are not read here. From `6f4e4ac` on, PR #582 folds most integration-test files into one executable, `suite`, so a leg's `running` lines fall from about 255 to about 50 and its figures are summed over far fewer result lines (the PR body compares the tests listed before and after).
+
+#### `main` at `5ec60a0`, #571's registry record: green
+
+`CI` 48171725121 at `5ec60a0`, attempt 1 of 1, `push`, created 2026-12-08T22:01:27Z and completed 2026-12-08T22:03:40Z: `success`, the registry-push shape. The matrix job's name is its template, unexpanded, written here as earlier records write it.
+
+Tally (main-ci-5ec60a0): 15 = 6 + 9.
+
+Tally (main-ci-5ec60a0-jobs): 15 rows in the table below.
+
+| job | id | result |
+|---|---|---|
+| Changed paths | 147851141290 | success |
+| Format | 147851141534 | success |
+| Lint (lua54) | 147851141616 | success |
+| Commit attribution (D9) | 147851141742 | success |
+| Lint (luajit) | 147851141760 | success |
+| Docs consistency | 147851328836 | success |
+| M5 Perf Gates | 147851332154 | skipped |
+| M6 Perf Gates | 147851332167 | skipped |
+| Perf budgets (debug) | 147851332329 | skipped |
+| M1 Acceptance Gates | 147851332455 | skipped |
+| Test (matrix) | 147851332660 | skipped |
+| GPU Render (headless) | 147851332729 | skipped |
+| M4 Perf Gates | 147851332737 | skipped |
+| M10 Perf Gates (crdt) | 147851332775 | skipped |
+| Test (crdt) | 147851333069 | skipped |
+
+Tally (main-ci-5ec60a0-success): 6 rows of the table above with `result` = `success`.
+Tally (main-ci-5ec60a0-skipped): 9 rows of the table above with `result` = `skipped`.
+
+`Grammar fuzz` 48171724889 at `5ec60a0`, attempt 1 of 1, `push`, created 2026-12-08T22:01:27Z and completed 2026-12-08T22:01:49Z: `success`, `Grammar fuzz` 147851139941, `Grammar fuzz (asan-strict)` 147851140528, each deciding `run=false`.
+
+Tally (main-fuzz-5ec60a0): 2 = 2 + 0.
+
+#### `main` at `f670b78`, #571's squash merge (PR #576): green
+
+`CI` 48181695159 at `f670b78`, attempt 1 of 1, `push`, created 2026-12-08T22:56:46Z and completed 2026-12-08T23:53:20Z: `success`. Every test leg paired every `running` line with `test result: ok`: `Test (ubuntu-latest / luajit)` 147886151780 on `ubuntu-24.04` `20261129.29.1`, 254, 6,052 / 0 / 88; `Test (ubuntu-latest / lua54)` 147886151851 on `ubuntu-24.04` `20261129.29.1`, 254, 6,052 / 0 / 88; `Test (macos-latest / luajit)` 147886152088 on `macos-26-arm64` `20261130.0538.1`, 255, 5,993 / 0 / 80; `Test (macos-latest / lua54)` 147886151690 on `macos-26-arm64` `20261130.0538.1`, 255, 5,993 / 0 / 80; `Test (crdt)` 147886151672 on `ubuntu-24.04` `20261129.29.1`, 253, 5,993 / 0 / 88, in 56m19s; `Test (ubuntu-latest / luajit, no crdt)` 147886151870 on `ubuntu-24.04` `20261129.29.1`, 254, 5,275 / 0 / 72. Each leg's `running` lines and figures are `main`'s at `6433023`; #571's row, `m6_5_ctrl_d_on_empty_prompt_closes_stdin`, reads `ok` on all six.
+
+Tally (main-ci-f670b78): 19 = 18 + 1.
+
+Tally (main-ci-f670b78-jobs): 19 rows in the table below.
+
+| job | id | result |
+|---|---|---|
+| Lint (luajit) | 147886049592 | success |
+| Changed paths | 147886049926 | success |
+| Commit attribution (D9) | 147886050044 | success |
+| Lint (lua54) | 147886050071 | success |
+| Format | 147886050184 | success |
+| GPU Render (headless) | 147886151594 | success |
+| M1 Acceptance Gates | 147886151612 | success |
+| Test (crdt) | 147886151672 | success |
+| Test (macos-latest / lua54) | 147886151690 | success |
+| M4 Perf Gates | 147886151741 | success |
+| Perf budgets (debug) | 147886151752 | success |
+| Test (ubuntu-latest / luajit) | 147886151780 | success |
+| M5 Perf Gates | 147886151819 | success |
+| M6 Perf Gates | 147886151820 | success |
+| Test (ubuntu-latest / lua54) | 147886151851 | success |
+| Test (ubuntu-latest / luajit, no crdt) | 147886151870 | success |
+| M10 Perf Gates (crdt) | 147886151978 | success |
+| Test (macos-latest / luajit) | 147886152088 | success |
+| Docs consistency | 147886154220 | skipped |
+
+Tally (main-ci-f670b78-success): 18 rows of the table above with `result` = `success`.
+Tally (main-ci-f670b78-skipped): 1 row of the table above with `result` = `skipped`.
+
+`Grammar fuzz` 48181695156 at `f670b78`, attempt 1 of 1, `push`, created 2026-12-08T22:56:46Z and completed 2026-12-08T22:57:02Z: `success`, `Grammar fuzz` 147886049476, `Grammar fuzz (asan-strict)` 147886050100, each deciding `run=false`.
+
+Tally (main-fuzz-f670b78): 2 = 2 + 0.
+
+#### `main` at `6adc348`, PR #577's squash merge: green
+
+`CI` 48358727740 at `6adc348`, attempt 1 of 1, `push`, created 2026-12-09T17:12:24Z and completed 2026-12-09T18:14:41Z: `success`. Every test leg paired every `running` line with `test result: ok`: `Test (ubuntu-latest / luajit)` 148499526232 on `ubuntu-24.04` `20261129.29.1`, 255, 5,520 / 0 / 88; `Test (ubuntu-latest / lua54)` 148499526303 on `ubuntu-24.04` `20261129.29.1`, 255, 5,520 / 0 / 88; `Test (macos-latest / luajit)` 148499526401 on `macos-26-arm64` `20261130.0538.1`, 260, 5,473 / 0 / 80; `Test (macos-latest / lua54)` 148499526272 on `macos-26-arm64` `20261130.0538.1`, 256, 5,471 / 0 / 80; `Test (crdt)` 148499525715 on `ubuntu-24.04` `20261129.29.1`, 254, 5,461 / 0 / 88, in 61m36s; `Test (ubuntu-latest / luajit, no crdt)` 148499526291 on `ubuntu-24.04` `20261129.29.1`, 259, 4,926 / 0 / 72. Against `f670b78`'s legs each leg has one to five `running` lines more and 349 to 532 rows fewer passed (the Ubuntu and crdt legs 532, macOS luajit 520, macOS lua54 522, no crdt 349); PR #577 is the account of that move, not read here.
+
+Tally (main-ci-6adc348): 19 = 18 + 1.
+
+Tally (main-ci-6adc348-jobs): 19 rows in the table below.
+
+| job | id | result |
+|---|---|---|
+| Format | 148499044201 | success |
+| Lint (luajit) | 148499044433 | success |
+| Lint (lua54) | 148499044586 | success |
+| Commit attribution (D9) | 148499044653 | success |
+| Changed paths | 148499044763 | success |
+| M6 Perf Gates | 148499525580 | success |
+| M1 Acceptance Gates | 148499525662 | success |
+| Test (crdt) | 148499525715 | success |
+| M10 Perf Gates (crdt) | 148499525773 | success |
+| Perf budgets (debug) | 148499525788 | success |
+| GPU Render (headless) | 148499525833 | success |
+| M4 Perf Gates | 148499525836 | success |
+| M5 Perf Gates | 148499525919 | success |
+| Test (ubuntu-latest / luajit) | 148499526232 | success |
+| Test (macos-latest / lua54) | 148499526272 | success |
+| Test (ubuntu-latest / luajit, no crdt) | 148499526291 | success |
+| Test (ubuntu-latest / lua54) | 148499526303 | success |
+| Test (macos-latest / luajit) | 148499526401 | success |
+| Docs consistency | 148499529925 | skipped |
+
+Tally (main-ci-6adc348-success): 18 rows of the table above with `result` = `success`.
+Tally (main-ci-6adc348-skipped): 1 row of the table above with `result` = `skipped`.
+
+`Grammar fuzz` 48358728075 at `6adc348`, attempt 1 of 1, `push`, created 2026-12-09T17:12:24Z and completed 2026-12-09T18:14:35Z: `success`, `run=true` with `reason=Cargo.toml changed`, no grammar changed, so every grammar briefly (15 s and at least 300 mutations each): `Grammar fuzz` 148499048954, `exit 0, its parse worker's replay exit 0`, 0 crashes and 0 hangs over 22 grammars, 964 inputs through the worker, 943 answered, 21 contained, 0 crashed; `Grammar fuzz (asan-strict)` 148499048352, `exit 0, its parse worker's replay exit 0`, 0 crashes and 0 hangs over 22 grammars, 960 inputs through the worker, 947 answered, 13 contained, 0 crashed; both on `ubuntu-24.04` `20261129.29.1`. `bash`'s memory finding, #423's, is in each arm's report, contained by the worker's memory watch; no registry row counts it.
+
+Tally (main-fuzz-6adc348): 2 = 2 + 0.
+
+#### `main` at `4984ea0`, PR #578's squash merge: green
+
+`CI` 48388736575 at `4984ea0`, attempt 1 of 1, `push`, created 2026-12-09T19:40:47Z and completed 2026-12-09T19:43:08Z: `success`, the registry-push shape (the commit adds `docs/audits/2026-12-08.md` alone).
+
+Tally (main-ci-4984ea0): 15 = 6 + 9.
+
+Tally (main-ci-4984ea0-jobs): 15 rows in the table below.
+
+| job | id | result |
+|---|---|---|
+| Changed paths | 148606307573 | success |
+| Format | 148606308079 | success |
+| Lint (lua54) | 148606308305 | success |
+| Commit attribution (D9) | 148606308349 | success |
+| Lint (luajit) | 148606308370 | success |
+| Docs consistency | 148606447960 | success |
+| M1 Acceptance Gates | 148606449841 | skipped |
+| Test (matrix) | 148606449914 | skipped |
+| M10 Perf Gates (crdt) | 148606449983 | skipped |
+| M5 Perf Gates | 148606450388 | skipped |
+| GPU Render (headless) | 148606450636 | skipped |
+| Perf budgets (debug) | 148606451098 | skipped |
+| M6 Perf Gates | 148606451283 | skipped |
+| Test (crdt) | 148606451532 | skipped |
+| M4 Perf Gates | 148606454696 | skipped |
+
+Tally (main-ci-4984ea0-success): 6 rows of the table above with `result` = `success`.
+Tally (main-ci-4984ea0-skipped): 9 rows of the table above with `result` = `skipped`.
+
+`Grammar fuzz` 48388736844 at `4984ea0`, attempt 1 of 1, `push`, created 2026-12-09T19:40:47Z and completed 2026-12-09T19:41:04Z: `success`, `Grammar fuzz` 148606309098, `Grammar fuzz (asan-strict)` 148606309779, each deciding `run=false`.
+
+Tally (main-fuzz-4984ea0): 2 = 2 + 0.
+
+#### `main` at `e8f71fe`, PR #580's squash merge: green
+
+`CI` 48680142620 at `e8f71fe`, attempt 1 of 1, `push`, created 2026-12-11T00:16:49Z and completed 2026-12-11T01:13:41Z: `success`. Every test leg paired every `running` line with `test result: ok`: `Test (ubuntu-latest / luajit)` 149628628997 on `ubuntu-24.04` `20261129.29.1`, 255, 5,520 / 0 / 88; `Test (ubuntu-latest / lua54)` 149628627744 on `ubuntu-24.04` `20261129.29.1`, 255, 5,520 / 0 / 88; `Test (macos-latest / luajit)` 149628627724 on `macos-26-arm64` `20261130.0538.1`, 260, 5,473 / 0 / 80; `Test (macos-latest / lua54)` 149628627763 on `macos-26-arm64` `20261207.0551.1`, 256, 5,471 / 0 / 80; `Test (crdt)` 149628627837 on `ubuntu-24.04` `20261129.29.1`, 254, 5,461 / 0 / 88, in 56m36s; `Test (ubuntu-latest / luajit, no crdt)` 149628627719 on `ubuntu-24.04` `20261129.29.1`, 259, 4,926 / 0 / 72. Each leg's `running` lines and figures are `main`'s at `6adc348`.
+
+Tally (main-ci-e8f71fe): 19 = 18 + 1.
+
+Tally (main-ci-e8f71fe-jobs): 19 rows in the table below.
+
+| job | id | result |
+|---|---|---|
+| Lint (luajit) | 149628519256 | success |
+| Commit attribution (D9) | 149628519675 | success |
+| Changed paths | 149628519799 | success |
+| Format | 149628519834 | success |
+| Lint (lua54) | 149628519872 | success |
+| M1 Acceptance Gates | 149628627533 | success |
+| GPU Render (headless) | 149628627611 | success |
+| M4 Perf Gates | 149628627628 | success |
+| M5 Perf Gates | 149628627648 | success |
+| M10 Perf Gates (crdt) | 149628627654 | success |
+| Perf budgets (debug) | 149628627692 | success |
+| Test (ubuntu-latest / luajit, no crdt) | 149628627719 | success |
+| Test (macos-latest / luajit) | 149628627724 | success |
+| Test (ubuntu-latest / lua54) | 149628627744 | success |
+| Test (macos-latest / lua54) | 149628627763 | success |
+| Test (crdt) | 149628627837 | success |
+| M6 Perf Gates | 149628627926 | success |
+| Test (ubuntu-latest / luajit) | 149628628997 | success |
+| Docs consistency | 149628629229 | skipped |
+
+Tally (main-ci-e8f71fe-success): 18 rows of the table above with `result` = `success`.
+Tally (main-ci-e8f71fe-skipped): 1 row of the table above with `result` = `skipped`.
+
+`Grammar fuzz` 48680142630 at `e8f71fe`, attempt 1 of 1, `push`, created 2026-12-11T00:16:49Z and completed 2026-12-11T00:17:11Z: `success`, `Grammar fuzz` 149628519874, `Grammar fuzz (asan-strict)` 149628519292, each deciding `run=false`.
+
+Tally (main-fuzz-e8f71fe): 2 = 2 + 0.
+
+#### `main` at `98a0497`, PR #581's squash merge: green
+
+`CI` 48680407639 at `98a0497`, attempt 1 of 1, `push`, created 2026-12-11T00:18:36Z and completed 2026-12-11T01:32:20Z: `success`. Every test leg paired every `running` line with `test result: ok`: `Test (ubuntu-latest / luajit)` 149629622411 on `ubuntu-24.04` `20261129.29.1`, 255, 5,520 / 0 / 88; `Test (ubuntu-latest / lua54)` 149629622414 on `ubuntu-24.04` `20261129.29.1`, 255, 5,520 / 0 / 88; `Test (macos-latest / luajit)` 149629622441 on `macos-26-arm64` `20261207.0551.1`, 260, 5,473 / 0 / 80; `Test (macos-latest / lua54)` 149629622588 on `macos-26-arm64` `20261130.0538.1`, 256, 5,471 / 0 / 80; `Test (crdt)` 149629622834 on `ubuntu-24.04` `20261129.29.1`, 254, 5,461 / 0 / 88, in 57m29s; `Test (ubuntu-latest / luajit, no crdt)` 149629622461 on `ubuntu-24.04` `20261129.29.1`, 259, 4,926 / 0 / 72. Each leg's `running` lines and figures are `main`'s at `6adc348`.
+
+Tally (main-ci-98a0497): 19 = 18 + 1.
+
+Tally (main-ci-98a0497-jobs): 19 rows in the table below.
+
+| job | id | result |
+|---|---|---|
+| Changed paths | 149629452378 | success |
+| Lint (luajit) | 149629452504 | success |
+| Lint (lua54) | 149629452628 | success |
+| Commit attribution (D9) | 149629452673 | success |
+| Format | 149629452885 | success |
+| GPU Render (headless) | 149629622263 | success |
+| M1 Acceptance Gates | 149629622267 | success |
+| M10 Perf Gates (crdt) | 149629622390 | success |
+| Test (ubuntu-latest / luajit) | 149629622411 | success |
+| Test (ubuntu-latest / lua54) | 149629622414 | success |
+| M6 Perf Gates | 149629622420 | success |
+| M4 Perf Gates | 149629622432 | success |
+| Test (macos-latest / luajit) | 149629622441 | success |
+| Perf budgets (debug) | 149629622457 | success |
+| Test (ubuntu-latest / luajit, no crdt) | 149629622461 | success |
+| M5 Perf Gates | 149629622485 | success |
+| Test (macos-latest / lua54) | 149629622588 | success |
+| Test (crdt) | 149629622834 | success |
+| Docs consistency | 149629625081 | skipped |
+
+Tally (main-ci-98a0497-success): 18 rows of the table above with `result` = `success`.
+Tally (main-ci-98a0497-skipped): 1 row of the table above with `result` = `skipped`.
+
+`Grammar fuzz` 48680407742 at `98a0497`, attempt 1 of 1, `push`, created 2026-12-11T00:18:36Z and completed 2026-12-11T00:19:00Z: `success`, `Grammar fuzz` 149629452701, `Grammar fuzz (asan-strict)` 149629452876, each deciding `run=false`.
+
+Tally (main-fuzz-98a0497): 2 = 2 + 0.
+
+#### PR #582 at `6f4e4ac`, the fold and its worker fix: red on `Test (crdt)` on a folded row, moved back to its own target at `a02e073`
+
+`CI` 48690959559 at `6f4e4ac`, attempt 1 of 1, `pull_request` (the merge `9976f5c` into `98a0497`, by the checkout's own line), created 2026-12-11T01:32:20Z and completed 2026-12-11T02:29:58Z: `failure`, on `Test (crdt)` 149665987907 alone, on `ubuntu-24.04` `20261129.29.1`, in 57m24s, red on one row inside `suite`:
+
+- `m6_5_repl_acceptance::m6_5_ctrl_d_on_empty_prompt_closes_stdin`: `the bash this row runs: /usr/bin/bash`, then `pump predicate did not become true within 5000ms` at `tests/m6_5_repl_acceptance.rs:159:5`, last seen `status kind=running`, `eof_sent=true`, the history only the prompt (`runner@…:~$ `), and `test result: FAILED. 2372 passed; 1 failed; 16 ignored` in 2533.89 s for `suite`. Matched against the issues by its fragments: #571's (closed) are the same timeout, but its cause, a bash built without readline, is excluded here, since the row has run only a bash with readline since #576 and printed `/usr/bin/bash`. Not filed: the row passed in this run's other five legs inside `suite`, and PR #582 put the file back in its own target at `a02e073` with the reason in `Cargo.toml`, cause not established. No row names it.
+
+That leg paired all 45 of its `running` lines with a result line, 5,462 / 1 / 88; the one of `a02e073`'s leg it lacks besides `m6_5_repl_acceptance` is `Doc-tests pmacs`, after `error: 1 target failed`. Every other test leg paired every `running` line with `test result: ok`: `Test (ubuntu-latest / luajit)` 149665987912 on `ubuntu-24.04` `20261129.29.1`, 47, 5,523 / 0 / 88; `Test (ubuntu-latest / lua54)` 149665987801 on `ubuntu-24.04` `20261129.29.1`, 47, 5,523 / 0 / 88; `Test (macos-latest / luajit)` 149665987860 on `macos-26-arm64` `20261130.0538.1`, 52, 5,476 / 0 / 80; `Test (macos-latest / lua54)` 149665987857 on `macos-26-arm64` `20261130.0538.1`, 48, 5,474 / 0 / 80; `Test (ubuntu-latest / luajit, no crdt)` 149665987859 on `ubuntu-24.04` `20261129.29.1`, 51, 4,929 / 0 / 72. Against `main`'s legs at `98a0497`, each has three rows more passed, the branch's own (`e10_editor_drop_ends_workers_acceptance`'s row and two in `gate_script_acceptance`, by the PR body).
+
+Tally (pr582-ci-6f4e4ac): 19 = 17 + 1 + 1.
+
+Tally (pr582-ci-6f4e4ac-jobs): 19 rows in the table below.
+
+| job | id | result |
+|---|---|---|
+| Lint (lua54) | 149665904993 | success |
+| Lint (luajit) | 149665905142 | success |
+| Format | 149665905306 | success |
+| Commit attribution (D9) | 149665905361 | success |
+| Changed paths | 149665905934 | success |
+| M1 Acceptance Gates | 149665987708 | success |
+| Perf budgets (debug) | 149665987735 | success |
+| M4 Perf Gates | 149665987743 | success |
+| Test (ubuntu-latest / lua54) | 149665987801 | success |
+| GPU Render (headless) | 149665987819 | success |
+| M6 Perf Gates | 149665987827 | success |
+| M10 Perf Gates (crdt) | 149665987846 | success |
+| Test (macos-latest / lua54) | 149665987857 | success |
+| Test (ubuntu-latest / luajit, no crdt) | 149665987859 | success |
+| Test (macos-latest / luajit) | 149665987860 | success |
+| M5 Perf Gates | 149665987880 | success |
+| Test (crdt) | 149665987907 | failure |
+| Test (ubuntu-latest / luajit) | 149665987912 | success |
+| Docs consistency | 149665992806 | skipped |
+
+Tally (pr582-ci-6f4e4ac-success): 17 rows of the table above with `result` = `success`.
+Tally (pr582-ci-6f4e4ac-failure): 1 row of the table above with `result` = `failure`.
+Tally (pr582-ci-6f4e4ac-skipped): 1 row of the table above with `result` = `skipped`.
+
+`Grammar fuzz` 48690959506 at `6f4e4ac`, attempt 1 of 1, `pull_request`, created 2026-12-11T01:32:20Z and completed 2026-12-11T02:43:49Z: `success`, `run=true` with `reason=Cargo.toml changed`, no grammar changed, so every grammar briefly (15 s and at least 300 mutations each): `Grammar fuzz` 149665905173, `exit 0, its parse worker's replay exit 0`, 0 crashes and 0 hangs over 22 grammars, 961 inputs through the worker, 948 answered, 13 contained, 0 crashed; `Grammar fuzz (asan-strict)` 149665904818, `exit 0, its parse worker's replay exit 0`, 0 crashes and 0 hangs over 22 grammars, 962 inputs through the worker, 947 answered, 15 contained, 0 crashed; both on `ubuntu-24.04` `20261129.29.1`. `bash`'s memory finding, #423's, is in each arm's report, contained by the worker's memory watch; no registry row counts it.
+
+Tally (pr582-fuzz-6f4e4ac): 2 = 2 + 0.
+
+#### PR #582 at `a02e073`, the C-d row's file in its own target: red on one macOS leg, #583's first occurrence
+
+`CI` 48998735537 at `a02e073`, attempt 1 of 2, `pull_request` (the merge `967b342` into `98a0497`, by the checkout's own line), created 2026-12-12T16:38:05Z and completed 2026-12-12T17:36:12Z: `failure`, on `Test (macos-latest / lua54)` 150710143500 alone, on `macos-26-arm64` `20261207.0551.1`, red on one row of a target the branch does not touch:
+
+- `e7i_review3_probes`'s `e7i_review3_a_deadline_stop_paints_no_span_over_moved_text`: `look 2, 5503 ms after the paste: no span of the last parse is painted over the moved text, on the grid or in the frontend's frames`, `left: (0, 44)` against `right: (0, 0)` at `tests/e7i_review3_probes.rs:558:9`, `test result: FAILED. 5 passed; 1 failed; 0 ignored` in 26.19 s. Its look 2 shows `marked cells 51, stale frontend spans 44`, `deaths=2` as at look 1, no `parse:timeout` on the mode line, `tree=true` and `unit=pid_16779`: that parse appears to have finished inside the deadline, and the row's per-look death check passed on the stop before it. No row and no issue named it, so it was filed as **#583**, its first occurrence.
+
+That leg paired all 47 of its `running` lines with a result line, 5,413 / 1 / 80; the two of the macOS luajit leg's it lacks are `Doc-tests pmacs` and `pmacs-protocol`'s unit tests, after `error: 1 target failed`. The row passed on the run's other five test legs. Every other test leg paired every `running` line with `test result: ok`: `Test (ubuntu-latest / luajit)` 150710143468 on `ubuntu-24.04` `20261129.29.1`, 48, 5,523 / 0 / 88; `Test (ubuntu-latest / lua54)` 150710143471 on `ubuntu-24.04` `20261129.29.1`, 48, 5,523 / 0 / 88; `Test (macos-latest / luajit)` 150710143563 on `macos-26-arm64` `20261130.0538.1`, 53, 5,476 / 0 / 80; `Test (crdt)` 150710143375 on `ubuntu-24.04` `20261129.29.1`, 47, 5,464 / 0 / 88, in 57m51s; `Test (ubuntu-latest / luajit, no crdt)` 150710143452 on `ubuntu-24.04` `20261129.29.1`, 52, 4,929 / 0 / 72. Against `6f4e4ac`'s, each has one `running` line more, `m6_5_repl_acceptance` in its own target, and the same rows passed; `Test (crdt)` has `Doc-tests pmacs` back too and its red row `ok`. `m6_5_ctrl_d_on_empty_prompt_closes_stdin` reads `ok` by name on all six legs.
+
+Tally (pr582-ci-a02e073): 19 = 17 + 1 + 1.
+
+Tally (pr582-ci-a02e073-jobs): 19 rows in the table below.
+
+| job | id | result |
+|---|---|---|
+| Format | 150710075684 | success |
+| Changed paths | 150710075890 | success |
+| Lint (lua54) | 150710075922 | success |
+| Lint (luajit) | 150710076000 | success |
+| Commit attribution (D9) | 150710076014 | success |
+| Test (crdt) | 150710143375 | success |
+| M10 Perf Gates (crdt) | 150710143385 | success |
+| M4 Perf Gates | 150710143401 | success |
+| M5 Perf Gates | 150710143411 | success |
+| M1 Acceptance Gates | 150710143436 | success |
+| GPU Render (headless) | 150710143439 | success |
+| Test (ubuntu-latest / luajit, no crdt) | 150710143452 | success |
+| Test (ubuntu-latest / luajit) | 150710143468 | success |
+| Test (ubuntu-latest / lua54) | 150710143471 | success |
+| Perf budgets (debug) | 150710143482 | success |
+| M6 Perf Gates | 150710143484 | success |
+| Test (macos-latest / lua54) | 150710143500 | failure |
+| Test (macos-latest / luajit) | 150710143563 | success |
+| Docs consistency | 150710145150 | skipped |
+
+Tally (pr582-ci-a02e073-success): 17 rows of the table above with `result` = `success`.
+Tally (pr582-ci-a02e073-failure): 1 row of the table above with `result` = `failure`.
+Tally (pr582-ci-a02e073-skipped): 1 row of the table above with `result` = `skipped`.
+
+#### PR #582 at `a02e073`, attempt 2: red on the same macOS leg on another row, #584's first occurrence
+
+`CI` 48998735537 at `a02e073`, attempt 2 of 2, a rerun of attempt 1's failed job alone, run from 2026-12-12T18:46:59Z and completed 2026-12-12T19:14:57Z: `failure`. The rerun job, `Test (macos-latest / lua54)` 150753503515 on `macos-26-arm64` `20261207.0551.1`, 27m52s, paired all 47 of its `running` lines with a result line, 5,413 / 1 / 80, lacking the same two targets as attempt 1's after `error: 1 target failed`. #583's row read `ok` there; the red is a folded row of `suite`:
+
+- `e6d_cursor_confirm_acceptance::typing_through_a_floor_timeout_keeps_every_character_once_in_order`: `the floor released when the slow frame landed, during the pause: 1413 ms` at `tests/e6d_cursor_confirm_acceptance.rs:278:5`, outside the row's 1000 to 1399 ms; the report holds `fallbacks=1`, `failure=` empty and `final_text_matches_original=true`, `key:c@137` and then no daemon message before 1413 ms. `suite`'s `test result: FAILED. 2334 passed; 1 failed; 16 ignored` in 1073.01 s. The registry's one entry for this selector, PR #275's run 35249161370, is the positive-control assertion `97b0d0f` fixed, not this one; no issue named it, so it was filed as **#584**, its first occurrence. On `main` the file is a test target of its own; on the branch it is a module of `suite` (`tests/suite.rs:175`), and `ci.yml:662` runs the macOS legs without `--test-threads=1`, so there it now runs beside other files' rows. That is a difference the issue states, not a cause shown. The row passed on the five legs of attempt 1 that run it, and on the same five at `6f4e4ac`; the no-crdt leg does not run it.
+
+The attempt's other eighteen jobs carry attempt 1's conclusions under new ids.
+
+Tally (pr582-ci-a02e073-a2): 19 = 17 + 1 + 1.
+
+Tally (pr582-ci-a02e073-a2-jobs): 19 rows in the table below.
+
+| job | id | result |
+|---|---|---|
+| Test (macos-latest / lua54) | 150753503515 | failure |
+| Changed paths | 150753503700 | success |
+| Lint (luajit) | 150753504372 | success |
+| Perf budgets (debug) | 150753504466 | success |
+| Docs consistency | 150753504514 | skipped |
+| Test (ubuntu-latest / luajit, no crdt) | 150753504763 | success |
+| GPU Render (headless) | 150753504786 | success |
+| M6 Perf Gates | 150753504802 | success |
+| M5 Perf Gates | 150753504847 | success |
+| Test (ubuntu-latest / luajit) | 150753504878 | success |
+| Test (crdt) | 150753504898 | success |
+| Test (ubuntu-latest / lua54) | 150753505240 | success |
+| Test (macos-latest / luajit) | 150753536594 | success |
+| Format | 150753541187 | success |
+| M10 Perf Gates (crdt) | 150753543952 | success |
+| Commit attribution (D9) | 150753544309 | success |
+| Lint (lua54) | 150753553006 | success |
+| M1 Acceptance Gates | 150753553011 | success |
+| M4 Perf Gates | 150753558719 | success |
+
+Tally (pr582-ci-a02e073-a2-success): 17 rows of the table above with `result` = `success`.
+Tally (pr582-ci-a02e073-a2-failure): 1 row of the table above with `result` = `failure`.
+Tally (pr582-ci-a02e073-a2-skipped): 1 row of the table above with `result` = `skipped`.
+
+`Grammar fuzz` 48998735552 at `a02e073`, attempt 1 of 1, `pull_request`, created 2026-12-12T16:38:05Z and completed 2026-12-12T17:36:08Z: `success`, `run=true` with `reason=Cargo.toml changed`, no grammar changed, so every grammar briefly (15 s and at least 300 mutations each): `Grammar fuzz` 150710075836, `exit 0, its parse worker's replay exit 0`, 0 crashes and 0 hangs over 22 grammars, 963 inputs through the worker, 942 answered, 21 contained, 0 crashed; `Grammar fuzz (asan-strict)` 150710076026, `exit 0, its parse worker's replay exit 0`, 0 crashes and 0 hangs over 22 grammars, 961 inputs through the worker, 947 answered, 14 contained, 0 crashed; both on `ubuntu-24.04` `20261129.29.1`. `bash`'s memory finding, #423's, is in each arm's report, contained by the worker's memory watch; no registry row counts it.
+
+Tally (pr582-fuzz-a02e073): 2 = 2 + 0.
+
+#### Local gate samples, listed and not tallied
+
+Four gates in `pmacs-fold`, on `universum`, their logs under that worktree's gate target (`gate-logs/`), each sweep's `running` lines paired with its result lines:
+
+- `20261211T004623Z-3257794`, the default plan, before `6f4e4ac` was committed and before the worker fix (the PR body's first folded sweep): the sweep 46 pairs, 5,921 / 2 / 88, red on `e10r_attach_routes::p4_the_notice_stands_its_floor_under_typing_and_the_keys_reach_the_daemon` and `e7c_indicator_acceptance::e7c_fix_3_typing_after_a_save_moves_nothing_on_the_mode_line`, the selectors of #521's and #305's rows, their fragments not compared here.
+- `20261211T005936Z-3437761`, the default plan, before the commit, the fold commit's own validation: the sweep 55 pairs, 5,923 / 1 / 88, red on `autosave_periodic_acceptance::typing_goes_on_while_a_periodic_copy_syncs` (#375's selector, its fragments not compared here).
+- `20261211T011010Z-3560411` at `6f4e4ac`, the default plan: the sweep 55 pairs, 5,924 / 0 / 88.
+- `20261211T011736Z-3679888` at `6f4e4ac`, `--protocol`: `sweep` 55 pairs, 5,924 / 0 / 88; `sweep-luajit` 55 pairs, 5,326 / 1 / 72, red on `pmacs-gpu`'s unit row `tests::overwide_status_runs_never_wrap_and_keep_the_suffix_pinned`, which the registry carries.
+
+None was commented on its issue for this record.
+
+So, after this record: `main` is `98a0497`, green. PR #582 is open at `a02e073`, red at both attempts on `Test (macos-latest / lua54)` alone, on #583's row and then on #584's, each its first occurrence; every other job green. No registry row's count moves here; the two occurrences are on their issues.
+
 ### R3 — live-leader EPERM with an unobservable group
 
 | field | value |
