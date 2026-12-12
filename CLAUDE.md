@@ -148,6 +148,15 @@ Always true:
   the defect, not the route. Adding a row is the owner's ruling, never a
   session's; a session that meets a finding it believes known files or
   comments the issue and leaves the run red.
+- Integration tests are declared, not discovered (`autotests = false`).
+  A new `tests/FILE.rs` is a `mod` line in `tests/suite.rs`, which folds
+  most files into one executable, or a `[[test]]` in `Cargo.toml` with
+  its reason when it needs a process of its own or something selects it
+  with `--test FILE`; in neither list it does not run, and
+  `tests/gate_script_acceptance.rs` holds every file to exactly one. A
+  folded test is named `FILE::NAME`: `cargo test --test suite FILE::`.
+  The modules of `suite` share one process, so its parse workers' host
+  and every library static.
 - One phase, one branch `e<N>/<slug>` from `githubsucks/main`, one PR.
   The session pushes and opens the PR; the owner merges. The checkout
   may be shared: check `git status` for foreign uncommitted work before

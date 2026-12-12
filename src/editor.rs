@@ -359,6 +359,18 @@ impl Drop for EditorState {
         for notice in held {
             eprintln!("pmacs: quitting: {}", notice.message());
         }
+        // The parse units' host is the process's, not the editor's, and it
+        // let go of a buffer's worker only when the buffer was killed or
+        // the daemon stopped. An editor dropped inside a process that goes
+        // on (an embedder's, a test binary's) left a worker process, its
+        // three pipes and its reader threads for every buffer it had
+        // parsed: 524 workers under one test process, measured. Its buffers
+        // go with it, so their workers do.
+        if let Ok(registry) = self.lua_host.registry().try_borrow() {
+            for id in registry.ids() {
+                crate::parse_isolation::forget(*id);
+            }
+        }
         self.async_runtime.shutdown_workers();
     }
 }

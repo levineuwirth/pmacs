@@ -37,6 +37,13 @@ homepage = "https://levineuwirth.org/essays/pmacs"
 documentation = "https://docs.rs/pmacs"
 keywords = ["editor", "emacs", "tui"]
 categories = ["text-editors"]
+# Integration tests are declared, not discovered. `tests/suite.rs` folds
+# most files of `tests/` into one executable as its modules, and each
+# `[[test]]` below `suite` is a file that stays an executable of its own,
+# with the reason. A new test file joins one of the two lists;
+# `tests/gate_script_acceptance.rs` holds every `tests/*.rs` to exactly
+# one.
+autotests = false
 
 [lib]
 name = "pmacs"
@@ -49,6 +56,220 @@ path = "src/main.rs"
 [[bin]]
 name = "pmacs-audit"
 path = "src/bin/pmacs_audit.rs"
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"
+
+# Alone: `ci.yml`'s perf job and `scripts/gate` select it by name; its
+# soak counts its own descriptors and reads its own RSS.
+[[test]]
+name = "acceptance"
+path = "tests/acceptance.rs"
+
+# Alone: its rows run this binary again by a test's bare name
+# (`--exact`), which a folded test does not have.
+[[test]]
+name = "ambient_isolation_acceptance"
+path = "tests/ambient_isolation_acceptance.rs"
+
+# Alone: `scripts/perf-budgets` selects it by name.
+[[test]]
+name = "dired_acceptance"
+path = "tests/dired_acceptance.rs"
+
+# Alone: `scripts/gate --docs` and `ci.yml` select it by name.
+[[test]]
+name = "docs_consistency"
+path = "tests/docs_consistency.rs"
+
+# Alone: `scripts/perf-budgets` selects it by name.
+[[test]]
+name = "e10c_buffer_names_acceptance"
+path = "tests/e10c_buffer_names_acceptance.rs"
+
+# Alone: `scripts/perf-budgets` selects it by name.
+[[test]]
+name = "e10k_large_buffer_typing"
+path = "tests/e10k_large_buffer_typing.rs"
+
+# Alone: `scripts/perf-budgets` selects it by name.
+[[test]]
+name = "e10k_review1_probes"
+path = "tests/e10k_review1_probes.rs"
+
+# Alone: `scripts/perf-budgets` selects it by name.
+[[test]]
+name = "e10l_file_summary"
+path = "tests/e10l_file_summary.rs"
+
+# Alone: its own peak RSS is the figure, and one row runs this binary
+# again by a test's bare name.
+[[test]]
+name = "e10n_worker_own_peak"
+path = "tests/e10n_worker_own_peak.rs"
+
+# Alone: a row of `docs/ci-red-signatures.md` selects it by name.
+[[test]]
+name = "e6b_review1_edit_log"
+path = "tests/e6b_review1_edit_log.rs"
+
+# Alone: its measurement row's own comment gives the by-hand command, by
+# this name.
+[[test]]
+name = "e7_format_on_save_acceptance"
+path = "tests/e7_format_on_save_acceptance.rs"
+
+# Alone: its measurement rows' own comments give the by-hand commands,
+# by this name.
+[[test]]
+name = "e7b_review_wire_acceptance"
+path = "tests/e7b_review_wire_acceptance.rs"
+
+# Alone: its measurement rows' own comments give the by-hand commands,
+# by this name.
+[[test]]
+name = "e7c_check_acceptance"
+path = "tests/e7c_check_acceptance.rs"
+
+# Alone: `scripts/perf-budgets` selects it by name.
+[[test]]
+name = "e7h_grammar_gate_acceptance"
+path = "tests/e7h_grammar_gate_acceptance.rs"
+
+# Alone: its in-process editors set `syntax.parse-unit-path`, which is
+# the process's (`parse_isolation`'s host).
+[[test]]
+name = "e7i_review2_probes"
+path = "tests/e7i_review2_probes.rs"
+
+# Alone: its in-process editors set `syntax.parse-unit-path`, which is
+# the process's; `docs/ci-red-signatures.md` selects it by name.
+[[test]]
+name = "e7i_review3_probes"
+path = "tests/e7i_review3_probes.rs"
+
+# Alone: `scripts/bite` names it.
+[[test]]
+name = "editops_acceptance"
+path = "tests/editops_acceptance.rs"
+
+# Alone: `scripts/perf-budgets` selects it by name.
+[[test]]
+name = "finder_acceptance"
+path = "tests/finder_acceptance.rs"
+
+# Alone: a row of `docs/ci-red-signatures.md` selects it by name.
+[[test]]
+name = "full_grid_resync_acceptance"
+path = "tests/full_grid_resync_acceptance.rs"
+
+# Alone: two rows run this binary again by a test's bare name and expect
+# the skip record to carry this crate's name.
+[[test]]
+name = "gate_script_acceptance"
+path = "tests/gate_script_acceptance.rs"
+
+# Alone: `scripts/perf-budgets` selects it by name.
+[[test]]
+name = "injection_acceptance"
+path = "tests/injection_acceptance.rs"
+
+# Alone: its rows run this binary again by a test's bare name
+# (`--exact`).
+[[test]]
+name = "journey_acceptance"
+path = "tests/journey_acceptance.rs"
+
+# Alone: `docs/keybindings.md`, which it generates, gives the command
+# that regenerates it, by this name.
+[[test]]
+name = "keybindings_doc_acceptance"
+path = "tests/keybindings_doc_acceptance.rs"
+
+# Alone: `ci.yml`'s perf job and `scripts/perf-budgets` select it by
+# name.
+[[test]]
+name = "m10_10_perf"
+path = "tests/m10_10_perf.rs"
+
+# Alone: `ci.yml`'s perf job selects it by name.
+[[test]]
+name = "m10_11_perf"
+path = "tests/m10_11_perf.rs"
+
+# Alone: `ci.yml`'s perf job selects it by name.
+[[test]]
+name = "m10_2_perf"
+path = "tests/m10_2_perf.rs"
+
+# Alone: its header gives the release perf command, by this name.
+[[test]]
+name = "m3_acceptance"
+path = "tests/m3_acceptance.rs"
+
+# Alone: `ci.yml`'s perf job and `scripts/perf-budgets` select it by
+# name; one row runs this binary again by a test's bare name.
+[[test]]
+name = "m4_acceptance"
+path = "tests/m4_acceptance.rs"
+
+# Alone: a row of `docs/ci-red-signatures.md` selects it by name.
+[[test]]
+name = "m5_8_acceptance"
+path = "tests/m5_8_acceptance.rs"
+
+# Alone: `ci.yml`'s perf job selects it by name.
+[[test]]
+name = "m5_perf_acceptance"
+path = "tests/m5_perf_acceptance.rs"
+
+# Alone: `scripts/perf-budgets` selects it by name.
+[[test]]
+name = "m6_4_repl_acceptance"
+path = "tests/m6_4_repl_acceptance.rs"
+
+# Alone: its `C-d` row spawns an interactive bash on a PTY and waits for
+# it to exit, and failed once in `suite` on `Test (crdt)` (run
+# 48690959559) while green in its own process; cause not established.
+[[test]]
+name = "m6_5_repl_acceptance"
+path = "tests/m6_5_repl_acceptance.rs"
+
+# Alone: `ci.yml`'s perf job selects it by name; it reads its own RSS.
+[[test]]
+name = "m6_perf_acceptance"
+path = "tests/m6_perf_acceptance.rs"
+
+# Alone: `scripts/perf-budgets` selects it by name.
+[[test]]
+name = "m7_9_acceptance"
+path = "tests/m7_9_acceptance.rs"
+
+# Alone: a row of `docs/ci-red-signatures.md` selects it by name.
+[[test]]
+name = "m8_1_acceptance"
+path = "tests/m8_1_acceptance.rs"
+
+# Alone: `scripts/perf-budgets` selects it by name.
+[[test]]
+name = "m8_2_acceptance"
+path = "tests/m8_2_acceptance.rs"
+
+# Alone: `scripts/perf-budgets` selects it by name.
+[[test]]
+name = "m8_6_acceptance"
+path = "tests/m8_6_acceptance.rs"
+
+# Alone: `scripts/perf-budgets` selects it by name.
+[[test]]
+name = "m8_9_acceptance"
+path = "tests/m8_9_acceptance.rs"
+
+# Alone: it counts this process's threads against a baseline.
+[[test]]
+name = "worker_shutdown_acceptance"
+path = "tests/worker_shutdown_acceptance.rs"
 
 [lints.rust]
 unsafe_code = "forbid"
