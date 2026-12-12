@@ -353,8 +353,6 @@ mod m5_5_acceptance;
 mod m5_6_acceptance;
 #[path = "m5_7_acceptance.rs"]
 mod m5_7_acceptance;
-#[path = "m6_5_repl_acceptance.rs"]
-mod m6_5_repl_acceptance;
 #[path = "m6_7_scrollback_acceptance.rs"]
 mod m6_7_scrollback_acceptance;
 #[path = "m6_8_multi_repl_acceptance.rs"]

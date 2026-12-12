@@ -229,6 +229,13 @@ path = "tests/m5_perf_acceptance.rs"
 name = "m6_4_repl_acceptance"
 path = "tests/m6_4_repl_acceptance.rs"
 
+# Alone: its `C-d` row spawns an interactive bash on a PTY and waits for
+# it to exit, and failed once in `suite` on `Test (crdt)` (run
+# 48690959559) while green in its own process; cause not established.
+[[test]]
+name = "m6_5_repl_acceptance"
+path = "tests/m6_5_repl_acceptance.rs"
+
 # Alone: `ci.yml`'s perf job selects it by name; it reads its own RSS.
 [[test]]
 name = "m6_perf_acceptance"
